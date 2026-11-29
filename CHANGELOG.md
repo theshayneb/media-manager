@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.0.217] - 2026-11-29
+
+A check-in you start yourself ("Check in now"), say on your phone while traveling, now does its own looking up. The desktop's automatic check-in is unchanged.
+
+- Plex is reached wherever it answers: your home address first, then the addresses plex.tv knows for your server, from outside and through Plex's relay. Nothing on your server, router or plex.tv account is changed; plex.tv is only asked for the list.
+- Through the relay, reading every library would take far too long, so play counts are left for the desktop. What you watched is still looked up: episodes and Related links for your daily notes, and "Just finished".
+- When Plex can't be reached at all, the games you played are still asked of Steam, for Related and game days.
+- Because the phone does the looking up, days follow your phone's clock: something watched or played late in the evening goes in that evening's daily note, wherever you are. Links the desktop already saved up keep the day it gave them.
+
 ## [0.0.216] - 2026-11-24
 
 - On a phone, the reaction pop-up ("How was …?") no longer hides its boxes behind the keyboard: the box you tap ("In a few words", "Time played", Notes, your own theme) scrolls up above the keyboard, and the pop-up has room at the bottom to scroll into.

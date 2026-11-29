@@ -1,4 +1,5 @@
 import { App, moment, normalizePath, TFile, TFolder } from 'obsidian'
+import { withTimeout } from './timeout'
 import { FILE_NAME } from './check-modal'
 import { describeValue, editKind, parseEdit, type ApprovalLine, type ApprovalRequest, type UnchangedLine, type Approver, type OwnerChooser } from './approval-modal'
 import {
@@ -241,6 +242,26 @@ export class PlexSync {
   unreadFiles: string[] = []
   private plex: PlexClient | null = null
   private machineId = ''
+  /** Connected beforehand (a check-in started by hand, maybe through Plex's relay): `prepare` uses it. */
+  private connected = false
+
+  /** Uses a server connection made beforehand, for every Plex request this sync makes. */
+  useConnection(client: PlexClient, machineId: string): void {
+    this.plex = client
+    this.machineId = machineId
+    this.connected = true
+  }
+
+  /**
+   * The Steam games played since the last look, offered for daily notes' Related and remembered as
+   * game days, without Plex (a check-in started by hand on the road).
+   */
+  async offerGamesNow(): Promise<void> {
+    if (!(this.settings.dailyRelated || this.settings.reactToEpisodes) || !steamReady(this.settings)) return
+    const { folder, format } = this.dailyNotes()
+    await this.offerGamesPlayed(seconds => normalizePath(`${folder ? `${folder}/` : ''}${moment.unix(seconds).format(format)}.md`))
+    await this.saveSettings()
+  }
   private steam: SteamClient | null = null
   private hltb: HltbClient | null = null
 
@@ -610,7 +631,7 @@ export class PlexSync {
     const useSteam = steamReady(this.settings) && wanted(STEAM_LIBRARY)
     if (!usePlex && !useSteam && !this.onlyLibraries) throw new Error('Set up Plex or Steam in the plugin settings first')
 
-    if (usePlex) {
+    if (usePlex && !this.connected) {
       const { serverUrl, token } = this.settings
       this.plex = new PlexClient(serverUrl, token)
       progress('Connecting to Plex…')
@@ -3077,10 +3098,4 @@ const RELATED_ANSWERED_KEPT = 60 * 86400 * 1000
 /** How long to wait for Plex to answer the first request before saying it can't be reached (ms). */
 export const PLEX_CONNECT_WAIT = 20000
 
-/** A promise that fails with `message` if it hasn't settled within `ms`. */
-export function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(message)), ms)
-    promise.then(value => { clearTimeout(timer); resolve(value) }, (err: unknown) => { clearTimeout(timer); reject(err instanceof Error ? err : new Error(String(err))) })
-  })
-}
+export { withTimeout }

@@ -27,6 +27,7 @@ import { parseCollectionRules } from './collections'
 import { CollectionsModal } from './collections-modal'
 import { minutesOf } from './daily-episodes'
 import { BookReadingWatcher } from './reading-watch'
+import { connectPlexAnywhere, type PlexConnection } from './plex-connect'
 import { describeSettings, isSettingsData, mergeSettings, sameSettings, snapshot, stampChanges } from './settings-merge'
 import { checkInStep, endCheckIn, startCheckIn } from './check-in-steps'
 
@@ -448,6 +449,8 @@ export default class PlexMediaNotesPlugin extends Plugin {
 
   /** Set while the check-in's questions are being asked, so no update starts in the middle. */
   private checkingIn = false
+  /** A check-in started by hand: the Plex connection found (maybe through the relay), used by every sync in it. */
+  private checkInPlex: PlexConnection | null = null
 
   /** "Check in now": the daily check-in's questions, straight away. */
   async checkInNow(): Promise<void> {
@@ -478,9 +481,27 @@ export default class PlexMediaNotesPlugin extends Plugin {
     // A check-in started by hand where Plex can't be reached (a phone away from home): the Plex
     // parts are skipped and the rest (Related links, game days) is still asked.
     let plexOut = false
+    // Started by hand (on the road, on a phone): Plex is reached wherever it answers, at home, from
+    // outside or through Plex's relay, and everything in this check-in uses that connection.
+    let away = false
     try {
+      if (byHand && plexReady(this.settings)) {
+        progress('connecting to Plex…')
+        try {
+          this.checkInPlex = await connectPlexAnywhere(this.settings, progress)
+          away = !this.checkInPlex.home
+        } catch (err) {
+          plexOut = true
+          progress('going on without Plex…')
+          console.warn('Media Manager: check-in without Plex', err)
+          new Notice(`Daily check-in: ${errorMessage(err)}. Play counts and watched episodes are left for later; the rest goes on.`, 10000)
+        }
+      }
+      // Through the relay, reading every library would take far too long: play counts are left
+      // for the desktop, and only what you watched is looked up.
+      if (this.checkInPlex?.relay && updating) new Notice('Only the relay reaches your server, too slow to read every library: play counts are left for the desktop, and what you watched still comes in', 8000)
       // With asking off nothing is asked, so it's done at every update.
-      if (updating && (how !== 'quiet' || !askBeforeChanges) && plexReady(this.settings)) {
+      if (!plexOut && !this.checkInPlex?.relay && updating && (how !== 'quiet' || !askBeforeChanges) && plexReady(this.settings)) {
         const sync = this.newSync()
         // The check-in also reads songs' music files (lyrics and tags), so their changes come up then too.
         sync.readMusicFiles = how === 'check-in'
@@ -500,10 +521,18 @@ export default class PlexMediaNotesPlugin extends Plugin {
         progress('daily notes…')
         const days = await this.dailyEpisodes(() => {})
         if (days.length) console.log('Media Manager: episodes added to daily notes', days)
+      } else {
+        // Without Plex, the games you played are still asked of Steam (which answers from anywhere).
+        progress('games you played…')
+        try {
+          await this.newSync().offerGamesNow()
+        } catch (err) {
+          console.warn('Media Manager: reading Steam for games played failed', err)
+        }
       }
       // Automatic collections ("Comfort: comfort"), sent again once a week, unasked: they hold
       // what your tags say. Tried at most once a week, even when it fails.
-      if (!plexOut && parseCollectionRules(this.settings.collectionRules).length && now - this.settings.lastAutoCollections >= 7 * 86400 * 1000 && plexReady(this.settings)) {
+      if (!plexOut && !away && parseCollectionRules(this.settings.collectionRules).length && now - this.settings.lastAutoCollections >= 7 * 86400 * 1000 && plexReady(this.settings)) {
         this.settings.lastAutoCollections = now
         try {
           const { plans } = await planCollections(this.app, this.settings, 'auto')
@@ -514,7 +543,7 @@ export default class PlexMediaNotesPlugin extends Plugin {
         }
       }
       // The Revisit playlist, made again once a week (it asks nothing: it's the plugin's own playlist).
-      if (!plexOut && this.settings.revisitWeekly && now - this.settings.lastRevisit >= 7 * 86400 * 1000 && plexReady(this.settings)
+      if (!plexOut && !away && this.settings.revisitWeekly && now - this.settings.lastRevisit >= 7 * 86400 * 1000 && plexReady(this.settings)
         && Object.values(this.settings.libraries).some(lib => lib.target === 'music')) {
         console.log(`Media Manager: ${await this.makeRevisit()}`)
       }
@@ -534,6 +563,7 @@ export default class PlexMediaNotesPlugin extends Plugin {
       notice?.hide()
     }
     if (!ran) {
+      this.checkInPlex = null
       endCheckIn()
       return
     }
@@ -553,6 +583,7 @@ export default class PlexMediaNotesPlugin extends Plugin {
       new Notice(related || finished ? 'Daily check-in done' : 'Daily check-in done: nothing else is waiting for you', 5000)
     } finally {
       this.checkingIn = false
+      this.checkInPlex = null
       endCheckIn()
     }
   }
@@ -710,6 +741,8 @@ export default class PlexMediaNotesPlugin extends Plugin {
   /** The reaction pop-up for a note; a reaction given is added to it. */
   async reactTo(file: TFile, date: string, inbox = false, game?: { played?: string, askRating: boolean, askNotes: boolean }): Promise<ReactionAnswer> {
     const sync = new PlexSync(this.app, this.settings, () => this.saveSettings())
+    // During a check-in started by hand, the show's episodes are read through the same connection.
+    if (this.checkInPlex) sync.useConnection(this.checkInPlex.client, this.checkInPlex.machineId)
     // A TV show's reaction names the episodes watched that day (from Plex) instead of a rating.
     let episodes: string | undefined
     if (sync.isShowNote(file)) {
@@ -770,6 +803,7 @@ export default class PlexMediaNotesPlugin extends Plugin {
   /** A sync that asks in pop-ups, stopped if the plugin is unloaded before it ends. */
   private newSync(): PlexSync {
     const sync = new PlexSync(this.app, this.settings, () => this.saveSettings(), request => askApproval(this.app, request), request => askOwner(this.app, request))
+    if (this.checkInPlex) sync.useConnection(this.checkInPlex.client, this.checkInPlex.machineId)
     this.syncs.add(sync)
     return sync
   }
