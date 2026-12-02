@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.0.218] - 2026-12-02
+
+- "Just finished" no longer lists a game twice for the same day. A game day found through Steam and the same day found through your daily note's Related link could come under two different keys for one note (say, when the note is also tied to a second Steam entry for the game), and each was listed. Now each game note is listed once per day, with Steam's time played, and answering it or "Not this one" covers both.
+
 ## [0.0.217] - 2026-11-29
 
 A check-in you start yourself ("Check in now"), say on your phone while traveling, now does its own looking up. The desktop's automatic check-in is unchanged.

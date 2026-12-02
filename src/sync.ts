@@ -1792,21 +1792,34 @@ export class PlexSync {
       console.warn('Media Manager: reading daily notes for games played failed', err)
     }
     const dayOf = (seconds: number) => moment.unix(seconds).format('YYYY-MM-DD')
-    const out: Finished[] = []
+    // One game note and day is asked about once, even when it comes under two keys (Steam's game
+    // and the one its note is found by, say a tie to another Steam entry for the same game).
+    const byNoteDay = new Map<string, { note: TFile, day: string, keys: string[], minutes: number }>()
     for (const { key, day, minutes } of gameDaysToAsk(this.settings.gameDays, linked, fromDay)) {
       const fromPath = key.startsWith('game:') ? key.slice(5) : null
       const note = fromPath ? this.app.vault.getAbstractFileByPath(fromPath) : notes.get(key)
       if (!(note instanceof TFile) || key in this.settings.ignored || this.settings.unmatchedIgnored.includes(note.path)) continue
+      const id = `${note.path}|${day}`
+      const entry = byNoteDay.get(id) ?? { note, day, keys: [], minutes: 0 }
+      // The key with Steam's time first, so answering it is remembered under that one.
+      if (minutes > entry.minutes) entry.keys.unshift(key)
+      else entry.keys.push(key)
+      entry.minutes = Math.max(entry.minutes, minutes)
+      byNoteDay.set(id, entry)
+    }
+    const out: Finished[] = []
+    for (const { note, day, keys, minutes } of byNoteDay.values()) {
       const played = playedText(minutes)
-      const same = finished.find(f => f.key === key && dayOf(f.viewedAt) === day)
+      const same = finished.find(f => (keys.includes(f.key) || f.path === note.path) && dayOf(f.viewedAt) === day)
       if (same) {
         same.played = played
         continue
       }
       // Midday, so the day reads the same whatever the time zone's quirks.
       const at = Math.floor(new Date(`${day}T12:00:00`).getTime() / 1000)
-      if (this.finishedDone(key, at, note, true)) continue
-      out.push({ key, title: note.basename, kind: 'game', viewedAt: at, path: note.path, played })
+      // Answered or set aside under any of its keys: done.
+      if (keys.some(key => this.finishedDone(key, at, note, true))) continue
+      out.push({ key: keys[0], title: note.basename, kind: 'game', viewedAt: at, path: note.path, played })
     }
     return out
   }

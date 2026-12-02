@@ -2145,6 +2145,31 @@ describe('PlexSync', () => {
     expect((await sync.finishedItems()).map(i => i.title)).toEqual(['Hades'])
   })
 
+  it('asks about a game once a day even when it comes under two keys', async () => {
+    steamResponses = {
+      'https://api.steampowered.com/IPlayerService/GetOwnedGames': { response: { games: [] } },
+    }
+    const { app } = makeApp({ 'Media/Video Games/Spirit Crossing.md': { Link: 'https://store.steampowered.com/app/620/' } })
+    const settings = settingsWith({ steam: { apiKey: 'k', account: '76561197960287930', includeFreeGames: false }, reactToEpisodes: true })
+    settings.libraries = {}
+    const { ensureSteamLibrary } = await import('../src/config')
+    ensureSteamLibrary(settings)
+    responses.set('/status/sessions/history/all', { MediaContainer: { Metadata: [] } })
+    vi.mocked(readSteamCollections).mockReturnValue(null)
+    const day = new Date()
+    day.setDate(day.getDate() - 1)
+    const yesterday = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`
+    // Tied to a second Steam entry too: both keys lead to the same note.
+    settings.merged['steam-999'] = { path: 'Media/Video Games/Spirit Crossing.md', name: 'Spirit Crossing', library: 'Steam', libraryKey: 'steam' } as never
+    settings.gameDays = { [`steam-999|${yesterday}`]: 60, [`steam-620|${yesterday}`]: 0 }
+    const sync = new PlexSync(app as never, settings, () => Promise.resolve())
+    const items = await sync.finishedItems()
+    expect(items.map(i => [i.title, i.played])).toEqual([['Spirit Crossing', '1h played']])
+    // Set aside under one key: not asked under the other either.
+    await sync.setFinishedDone(items[0])
+    expect(await sync.finishedItems()).toEqual([])
+  })
+
   it('keeps a game\'s Steam collections in step, and leaves them alone when they can\'t be read', async () => {
     steamResponses = {
       'https://api.steampowered.com/IPlayerService/GetOwnedGames': { response: { games: [{ appid: 620, name: 'Portal 2', playtime_forever: 0 }] } },
