@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { gamesPlayed, inWindow, isListedShow, episodeEntry, episodeLabel, episodesByDay, episodesOn, insertEntries, watchedEpisodes, type WatchedEpisode } from '../src/daily-episodes'
+import { gamesPlayed, inWindow, isListedShow, episodeEntry, episodeLabel, episodesByDay, episodesOn, insertEntries, watchedEpisodes, type WatchedEpisode, withActivity } from '../src/daily-episodes'
 
 const ep = (show: string, season: number, episode: number, title: string, viewedAt: number): WatchedEpisode =>
   ({ show, showKey: show, season, episode, title, viewedAt })
@@ -114,5 +114,16 @@ describe('episodesOn', () => {
 
   it('finds the show by name when its note has no Plex link', () => {
     expect(episodesOn(eps, new Set(), 'other', '2026-11-04', dayOf)).toBe('S01E01 – Pilot')
+  })
+})
+
+describe('withActivity', () => {
+  it('adds the activity at the end, never twice, keeping what is there', () => {
+    expect(withActivity(['🏃 run', '🎮 gaming'], '📖 reading')).toEqual(['🏃 run', '🎮 gaming', '📖 reading'])
+    expect(withActivity(['📖 reading', '🏃 run'], '📖 reading')).toBeNull()
+    expect(withActivity([' 📖 Reading '], '📖 reading')).toBeNull()
+    expect(withActivity(undefined, '📖 reading')).toEqual(['📖 reading'])
+    expect(withActivity('🏃 run', '📖 reading')).toEqual(['🏃 run', '📖 reading'])
+    expect(withActivity(['🏃 run'], '  ')).toBeNull()
   })
 })

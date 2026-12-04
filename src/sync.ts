@@ -42,7 +42,7 @@ import {
 import { lookUpBook } from './discover'
 import { watchEvents, type WatchEvent } from './insights-data'
 import { addGameDay, addReaction, finishedKey, finishSeen, gameDaysToAsk, playedText, reactedSince, type Finished, type Reaction, type ReactionProperties } from './reactions'
-import { episodeEntry, episodesByDay, episodesOn, type WatchedEpisode, gamesPlayed, inWindow, isListedShow, insertEntries, linkTarget, moviesByDay, relatedKey, watchedEpisodes, watchedMovies, withRelated, type HistoryEntry, type WatchedMovie } from './daily-episodes'
+import { episodeEntry, episodesByDay, episodesOn, withActivity, type WatchedEpisode, gamesPlayed, inWindow, isListedShow, insertEntries, linkTarget, moviesByDay, relatedKey, watchedEpisodes, watchedMovies, withRelated, type HistoryEntry, type WatchedMovie } from './daily-episodes'
 import { PlexClient } from './plex'
 import { HltbClient } from './hltb'
 import { buildFrontmatter, DEFAULT_TAGS, playCount, CHECKED_SOURCES, HLTB_SOURCES, LENGTH_SOURCES, sameLengthOtherForm, linkPropertyNames, checkValue, listOf, PLAY_SOURCES, MIRRORED_SOURCES, noteStars, ratingDirection, ratingLabel, RATING_SOURCES, starEmoji, type RatingScale, sameLyrics, sameValue, sourceValue, userStars, vagueDate, playtimeShrinks, STATUS_SOURCES, statusMovesForward, collectionStatus, gameStarted, UNCHECKED_SOURCES, usesSource, type FieldSource, type PropertyMapping } from './properties'
@@ -1900,18 +1900,27 @@ export class PlexSync {
     const changed: string[] = []
     const byPath = new Map<string, string[]>()
     for (const offer of yes) byPath.set(offer.path, [...byPath.get(offer.path) ?? [], offer.link])
+    // A book you read also puts your reading activity ("📖 reading") at the end of that day's activities.
+    const reading = this.settings.readingActivity.trim()
+    const activities = this.settings.activitiesProperty.trim()
+    const readOn = new Set(reading && activities ? yes.filter(o => o.kind === 'book').map(o => o.path) : [])
+    const activityKey = (fm: Record<string, unknown>) => Object.keys(fm).find(k => k.toLowerCase() === activities.toLowerCase()) ?? activities
     for (const [path, links] of byPath) {
       const file = this.app.vault.getAbstractFileByPath(path)
       if (!related || !(file instanceof TFile)) continue
       const same = this.relatedSame(path)
+      const cached = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {}
       // Already there (added on another device, say): the note isn't touched.
-      if (!withRelated(this.app.metadataCache.getFileCache(file)?.frontmatter?.[related], links, same)) continue
+      const addsLink = Boolean(withRelated(cached[related], links, same))
+      const addsActivity = readOn.has(path) && Boolean(withActivity(cached[activityKey(cached)], reading))
+      if (!addsLink && !addsActivity) continue
       await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
         const next = withRelated(fm[related], links, same)
-        if (next) {
-          fm[related] = next
-          changed.push(path)
-        }
+        if (next) fm[related] = next
+        const key = activityKey(fm)
+        const activity = readOn.has(path) ? withActivity(fm[key], reading) : null
+        if (activity) fm[key] = activity
+        if (next || activity) changed.push(path)
       })
     }
     const answered = new Set([...yes, ...no].map(o => relatedKey(o.path, o.link)))

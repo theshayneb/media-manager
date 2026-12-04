@@ -104,6 +104,10 @@ export interface PlexNotesSettings {
   dailyRelated: string
   /** Books read on this device (their note's Progress going up while open in the book reader) offered for Related too. */
   relatedBooks: boolean
+  /** Added to the end of a daily note's activities property when you add a book you read to its Related ('' for none). */
+  readingActivity: string
+  /** The daily note's list property that takes `readingActivity`. */
+  activitiesProperty: string
   /** Shows whose episodes watched between these times aren't counted anywhere (someone else's bedtime viewing). */
   bedtimeShows: string[]
   bedtimeFrom: string
@@ -296,6 +300,8 @@ export function defaultSettings(): PlexNotesSettings {
     dailyQuote: '> >',
     dailyRelated: 'Related',
     relatedBooks: true,
+    readingActivity: '📖 reading',
+    activitiesProperty: 'Activities',
     bedtimeShows: ['Dilbert', 'Mission Hill', 'Futurama'],
     bedtimeFrom: '22:00',
     bedtimeTo: '07:00',
@@ -461,7 +467,7 @@ type SavedLibrary = Partial<LibrarySetting> & { title?: string, type?: string, t
 export function loadSettings(data: unknown): PlexNotesSettings {
   const saved = (data ?? {}) as Partial<PlexNotesSettings> & LegacySettings & { libraries?: Record<string, SavedLibrary> }
   const settings = defaultSettings()
-  for (const key of ['serverUrl', 'token', 'imagesSubfolder', 'renameExistingNotes', 'askBeforeChanges', 'omdbKey', 'googleBooksKey', 'lastfmKey', 'lastfmUser', 'listenbrainzUser', 'revisitWeekly', 'lastRevisit', 'collectionsProperty', 'collectionRules', 'lastAutoCollections', 'dailyEpisodes', 'dailyAnchor', 'dailyQuote', 'dailyRelated', 'relatedBooks', 'reactionsProperty', 'feelingsProperty', 'themesProperty', 'reactionInbox', 'reactToEpisodes', 'whyProperty', 'bedtimeFrom', 'bedtimeTo', 'dailyFolder', 'dailyFormat', 'dailyEpisodesSince',
+  for (const key of ['serverUrl', 'token', 'imagesSubfolder', 'renameExistingNotes', 'askBeforeChanges', 'omdbKey', 'googleBooksKey', 'lastfmKey', 'lastfmUser', 'listenbrainzUser', 'revisitWeekly', 'lastRevisit', 'collectionsProperty', 'collectionRules', 'lastAutoCollections', 'dailyEpisodes', 'dailyAnchor', 'dailyQuote', 'dailyRelated', 'relatedBooks', 'readingActivity', 'activitiesProperty', 'reactionsProperty', 'feelingsProperty', 'themesProperty', 'reactionInbox', 'reactToEpisodes', 'whyProperty', 'bedtimeFrom', 'bedtimeTo', 'dailyFolder', 'dailyFormat', 'dailyEpisodesSince',
     'updatePlayCounts', 'updateRatings', 'updateStatus', 'sendRatings', 'allRatingsInStars', 'tickDifferences', 'playCountHours', 'lastPlayCountUpdate', 'checkInAt', 'lastCheckIn'] as const) {
     if (saved[key] !== undefined) (settings as unknown as Record<string, unknown>)[key] = saved[key]
   }

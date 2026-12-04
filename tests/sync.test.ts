@@ -1750,6 +1750,28 @@ describe('PlexSync', () => {
     expect(texts.get(daily)!.split('\n')).toEqual(expected)
   })
 
+  it('adds your reading activity with a book you read, at the end of Activities, never twice', async () => {
+    const daily = 'Daily/2026-12-01.md'
+    const { app, frontmatter } = makeApp({ [daily]: { Related: ['[[Mom]]'], activities: ['🏃 run'] } })
+    const settings = settingsWith({})
+    const sync = new PlexSync(app as never, settings, () => Promise.resolve())
+    const book = { path: daily, link: '[[Dune by Frank Herbert]]', title: 'Dune by Frank Herbert', kind: 'book' as const, viewedAt: 1 }
+    const movie = { path: daily, link: '[[Heat]]', title: 'Heat', kind: 'movie' as const, viewedAt: 2 }
+    expect(await sync.addRelated([book, movie], [])).toEqual([daily])
+    // The note's own spelling of the property is kept.
+    expect(frontmatter.get(daily)).toMatchObject({ Related: ['[[Mom]]', '[[Dune by Frank Herbert]]', '[[Heat]]'], activities: ['🏃 run', '📖 reading'] })
+    expect(frontmatter.get(daily)!.Activities).toBeUndefined()
+    // Already there: not added again.
+    const another = { ...book, link: '[[Emma]]', title: 'Emma' }
+    await sync.addRelated([another], [])
+    expect(frontmatter.get(daily)!.activities).toEqual(['🏃 run', '📖 reading'])
+    // Switched off (no activity set): a book adds none.
+    frontmatter.get(daily)!.activities = ['🏃 run']
+    settings.readingActivity = ''
+    await sync.addRelated([{ ...book, link: '[[Persuasion]]', title: 'Persuasion' }], [])
+    expect(frontmatter.get(daily)!.activities).toEqual(['🏃 run'])
+  })
+
   it('links every movie and show watched that day in the daily note\'s Related property', async () => {
     const day = new Date()
     day.setDate(day.getDate() - 1)

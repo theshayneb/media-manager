@@ -545,6 +545,24 @@ export class PlexNotesSettingTab extends PluginSettingTab {
         }))
     new Setting(containerEl)
       .setClass('pmn-indent')
+      .setName('Activity for a book you read')
+      .setDesc('Added to the end of the daily note\'s list property named on the right when you add a book you read to its links, unless it\'s already there. Leave the activity empty for none.')
+      .addText(text => text
+        .setPlaceholder('📖 reading')
+        .setValue(settings.readingActivity)
+        .onChange(async value => {
+          settings.readingActivity = value.trim()
+          await this.save()
+        }))
+      .addText(text => text
+        .setPlaceholder('Activities')
+        .setValue(settings.activitiesProperty)
+        .onChange(async value => {
+          settings.activitiesProperty = value.trim()
+          await this.save()
+        }))
+    new Setting(containerEl)
+      .setClass('pmn-indent')
       .setName('Daily notes folder and date format')
       .setDesc('Leave empty to use the settings of Obsidian\'s daily notes plugin. The format is the file name\'s, such as "YYYY-MM-DD".')
       .addText(text => text

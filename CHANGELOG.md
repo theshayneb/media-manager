@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.0.219] - 2026-12-04
+
+- When you add a book you read to a daily note's Related (in the "Add to your daily notes?" pop-up), "📖 reading" is also added at the end of that daily note's Activities. Nothing already there is changed or removed, and it isn't added again if the note already has it. The pop-up's book rows say so.
+- Settings → Syncing → "Activity for a book you read" sets the activity and the property it goes in (any case; the note's own spelling is kept). Leave the activity empty to turn it off.
+
 ## [0.0.218] - 2026-12-02
 
 - "Just finished" no longer lists a game twice for the same day. A game day found through Steam and the same day found through your daily note's Related link could come under two different keys for one note (say, when the note is also tied to a second Steam entry for the game), and each was listed. Now each game note is listed once per day, with Steam's time played, and answering it or "Not this one" covers both.

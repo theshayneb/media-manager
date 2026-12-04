@@ -89,6 +89,18 @@ export function withRelated(existing: unknown, links: string[], same: (entry: st
   return next.length > now.length ? next : null
 }
 
+/**
+ * A list property (such as Activities) with `activity` added at the end, keeping everything there;
+ * null when it's already there (any case, spaces around it aside) or there's nothing to add.
+ */
+export function withActivity(existing: unknown, activity: string): string[] | null {
+  const wanted = activity.trim()
+  if (!wanted) return null
+  const now = (Array.isArray(existing) ? existing : existing === undefined || existing === null || existing === '' ? [] : [existing]).map(String)
+  if (now.some(entry => entry.trim().toLowerCase() === wanted.toLowerCase())) return null
+  return [...now, wanted]
+}
+
 /** The episodes in Plex's watch history watched by the server's owner (account 1). */
 export function watchedEpisodes(history: HistoryEntry[]): WatchedEpisode[] {
   const out: WatchedEpisode[] = []

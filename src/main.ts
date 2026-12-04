@@ -625,7 +625,7 @@ export default class PlexMediaNotesPlugin extends Plugin {
         days => { if (days.length) new Notice(`Added to ${this.settings.dailyRelated} in ${days.length} daily note${days.length === 1 ? '' : 's'}`) },
         err => new Notice(`Couldn't add to ${this.settings.dailyRelated}: ${errorMessage(err)}`),
       ).then(() => resolve(true))
-    }).open())
+    }, this.settings.activitiesProperty.trim() ? this.settings.readingActivity.trim() : '').open())
   }
 
   /** At the check-in: "Just finished", when something you finished is waiting; resolves once it's closed (false when nothing was). */

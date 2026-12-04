@@ -10,7 +10,7 @@ export type RelatedAnswer = { yes: RelatedOffer[], no: RelatedOffer[] } | 'later
 export class RelatedModal extends Modal {
   private pmnAnswered = false
 
-  constructor(app: App, private readonly pmnOffers: RelatedOffer[], private readonly pmnProperty: string, private readonly pmnDone: (answer: RelatedAnswer) => void) {
+  constructor(app: App, private readonly pmnOffers: RelatedOffer[], private readonly pmnProperty: string, private readonly pmnDone: (answer: RelatedAnswer) => void, private readonly pmnReading = '') {
     super(app)
   }
 
@@ -53,7 +53,7 @@ export class RelatedModal extends Modal {
           counted()
         })
         row.createEl('strong', { text: offer.title })
-        const what = offer.kind === 'show' ? 'TV show' : offer.kind === 'game' ? 'Game, last played' : offer.kind === 'book' ? 'Book, started reading' : 'Movie'
+        const what = offer.kind === 'show' ? 'TV show' : offer.kind === 'game' ? 'Game, last played' : offer.kind === 'book' ? `Book, started reading${this.pmnReading ? ` (adds ${this.pmnReading})` : ''}` : 'Movie'
         row.createSpan({ cls: 'pmn-add-detail', text: `${what} · ${moment.unix(offer.viewedAt).format('HH:mm')} · ${sourceOf(offer)}` })
       }
     }
