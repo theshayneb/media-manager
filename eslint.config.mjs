@@ -23,7 +23,7 @@ export default defineConfig([
       'no-undef': 'off',           // TypeScript handles this via tsc
       'no-console': 'off',
       'no-irregular-whitespace': 'error',
-      'obsidianmd/ui/sentence-case': ['error', { brands: ['Plex', 'Plex Web', 'X-Plex-Token', 'Steam', 'Steam Web API', 'Steam ID', 'Steam Store', 'Public', 'SteamGridDB', 'SteamGridDB API', 'HowLongToBeat', 'API', 'OMDb', 'OMDb API', 'Open Library', 'IMDb', 'Google Books', 'Google Books API', 'Google Cloud', 'Books API', 'Last.fm', 'Last.fm API', 'ListenBrainz', 'Spotify', 'Plex Pass'], ignoreWords: ['Get', 'View', 'XML', 'TV'], ignoreRegex: ['"[^"]*"'] }],
+      'obsidianmd/ui/sentence-case': ['error', { brands: ['Plex', 'Plex Web', 'X-Plex-Token', 'Steam', 'Steam Web API', 'Steam ID', 'Steam Store', 'Public', 'SteamGridDB', 'SteamGridDB API', 'HowLongToBeat', 'API', 'OMDb', 'OMDb API', 'Open Library', 'IMDb', 'Google Books', 'Google Books API', 'Google Cloud', 'Books API', 'Last.fm', 'Last.fm API', 'ListenBrainz', 'Spotify', 'Plex Pass', 'Swarm', 'Better Calendars'], ignoreWords: ['Get', 'View', 'XML', 'TV'], ignoreRegex: ['"[^"]*"'] }],
       '@typescript-eslint/no-explicit-any': 'error',
       '@typescript-eslint/require-await': 'error',
       '@typescript-eslint/no-floating-promises': 'error',

@@ -1,4 +1,4 @@
-// The daily check-in's steps (Updates, Daily notes, Just finished), shown as a bar at the top of
+// The daily check-in's steps (Updates, Daily notes, Just finished, and Better Calendars' Swarm review), shown as a bar at the top of
 // each of its pop-ups so you can tell where you are. Set by main.ts while a check-in runs.
 
 export interface CheckInStep {
@@ -9,18 +9,19 @@ export interface CheckInStep {
 
 let steps: CheckInStep[] | null = null
 
-/** A check-in starts: its three steps, the first under way. */
-export function startCheckIn(): void {
+/** A check-in starts: its steps, the first under way (with `swarm`, a fourth: the Swarm review). */
+export function startCheckIn(swarm = false): void {
   steps = [
     { name: '1 · Updates', detail: 'Routine updates', state: 'now' },
     { name: '2 · Daily notes', detail: 'Links to add', state: 'todo' },
     { name: '3 · Just finished', detail: 'To react to', state: 'todo' },
+    ...swarm ? [{ name: '4 · Swarm', detail: 'Check-ins to review', state: 'todo' as const }] : [],
   ]
 }
 
-/** Moves the check-in on to step `index` (0–2), the ones before it done; `detail` says what's in it. */
+/** Moves the check-in on to step `index` (0–3), the ones before it done; `detail` says what's in it. */
 export function checkInStep(index: number, detail?: string): void {
-  if (!steps) return
+  if (!steps || index >= steps.length) return
   steps.forEach((step, i) => { step.state = i < index ? 'done' : i === index ? 'now' : 'todo' })
   if (detail) steps[index].detail = detail
 }

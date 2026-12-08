@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.0.223] - 2026-12-08
+
+- The daily check-in (automatic or "Check in now") ends with Better Calendars' "Catch up on Swarm history" review, as a fourth step, and waits until you close it. Skipped on a device where Better Calendars isn't enabled. Switch: "End the check-in with the Swarm review" under Syncing, on by default.
+
 ## [0.0.222] - 2026-12-08
 
 - After "Apply to the rest of this group" or "Apply to every note left", a note with a property you changed only partly on the note you answered (a value edited, some of the offered genres or tags taken away) is shown to you again instead of getting the full suggestion. Its other properties start as you answered them there.

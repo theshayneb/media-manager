@@ -475,7 +475,7 @@ export default class PlexMediaNotesPlugin extends Plugin {
     let ran = false
     // The check-in's pop-ups show its steps: Updates, Daily notes, Just finished. A notice in the
     // corner says it's working until its questions are done.
-    if (how === 'check-in') startCheckIn()
+    if (how === 'check-in') startCheckIn(this.swarmReview() !== null)
     const notice = how === 'check-in' ? new ProgressNotice('Daily check-in: looking at Plex and Steam…') : null
     const progress = (message: string) => notice?.set(`Daily check-in: ${message}`)
     // A check-in started by hand where Plex can't be reached (a phone away from home): the Plex
@@ -580,7 +580,9 @@ export default class PlexMediaNotesPlugin extends Plugin {
       const related = await this.askRelated()
       checkInStep(2)
       const finished = await this.askFinished(plexOut)
-      new Notice(related || finished ? 'Daily check-in done' : 'Daily check-in done: nothing else is waiting for you', 5000)
+      checkInStep(3)
+      const swarm = await this.askSwarm()
+      new Notice(related || finished || swarm ? 'Daily check-in done' : 'Daily check-in done: nothing else is waiting for you', 5000)
     } finally {
       this.checkingIn = false
       this.checkInPlex = null
@@ -647,6 +649,46 @@ export default class PlexMediaNotesPlugin extends Plugin {
     if (!items.length) return false
     checkInStep(2, `${items.length} to react to`)
     await new Promise<void>(resolve => new FinishedModal(this.app, items, item => this.reactToFinished(item), resolve, item => this.setAside(item)).open())
+    return true
+  }
+
+  /** Better Calendars' "Catch up on Swarm history" command, when the check-in is to end with it and it's there on this device. */
+  private swarmReview(): string | null {
+    if (!this.settings.checkInSwarm) return null
+    const app = this.app as unknown as { plugins?: { enabledPlugins?: Set<string> }, commands?: { commands?: Record<string, unknown> } }
+    const id = 'better-calendars:swarm-history'
+    return app.plugins?.enabledPlugins?.has('better-calendars') && app.commands?.commands?.[id] ? id : null
+  }
+
+  /**
+   * The check-in's last step: Better Calendars' Swarm review, opened through its own command, waited
+   * on until you close it. Whether it opened.
+   */
+  private async askSwarm(): Promise<boolean> {
+    const id = this.swarmReview()
+    if (!id) return false
+    const before = new Set(Array.from(document.body.querySelectorAll('.modal-container')))
+    try {
+      (this.app as unknown as { commands: { executeCommandById: (id: string) => boolean } }).commands.executeCommandById(id)
+    } catch (err) {
+      console.warn('Media Manager: opening the Swarm review failed', err)
+      return false
+    }
+    // Its pop-up: the one that wasn't there before; the check-in ends once it's closed.
+    let opened: Element | undefined
+    for (let i = 0; i < 20 && !opened; i++) {
+      await new Promise(resolve => window.setTimeout(resolve, 100))
+      opened = Array.from(document.body.querySelectorAll('.modal-container')).find(el => !before.has(el))
+    }
+    if (!opened) return false
+    const modal = opened
+    await new Promise<void>(resolve => {
+      const timer = window.setInterval(() => {
+        if (modal.isConnected) return
+        window.clearInterval(timer)
+        resolve()
+      }, 500)
+    })
     return true
   }
 

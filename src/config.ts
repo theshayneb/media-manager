@@ -241,6 +241,8 @@ export interface PlexNotesSettings {
    * (changes to approve, Related links, what you finished) waits for it. Empty: each update asks.
    */
   checkInAt: string
+  /** The daily check-in ends with Better Calendars' Swarm review, where that plugin is enabled. */
+  checkInSwarm: boolean
   /** The day (YYYY-MM-DD) the check-in was last held. */
   lastCheckIn: string
   /** Keyed by Plex library section key, plus "steam" for Steam games. */
@@ -357,6 +359,7 @@ export function defaultSettings(): PlexNotesSettings {
     playCountHours: 0,
     lastPlayCountUpdate: 0,
     checkInAt: '19:00',
+    checkInSwarm: true,
     lastCheckIn: '',
     libraries: {},
   }
@@ -468,7 +471,7 @@ export function loadSettings(data: unknown): PlexNotesSettings {
   const saved = (data ?? {}) as Partial<PlexNotesSettings> & LegacySettings & { libraries?: Record<string, SavedLibrary> }
   const settings = defaultSettings()
   for (const key of ['serverUrl', 'token', 'imagesSubfolder', 'renameExistingNotes', 'askBeforeChanges', 'omdbKey', 'googleBooksKey', 'lastfmKey', 'lastfmUser', 'listenbrainzUser', 'revisitWeekly', 'lastRevisit', 'collectionsProperty', 'collectionRules', 'lastAutoCollections', 'dailyEpisodes', 'dailyAnchor', 'dailyQuote', 'dailyRelated', 'relatedBooks', 'readingActivity', 'activitiesProperty', 'reactionsProperty', 'feelingsProperty', 'themesProperty', 'reactionInbox', 'reactToEpisodes', 'whyProperty', 'bedtimeFrom', 'bedtimeTo', 'dailyFolder', 'dailyFormat', 'dailyEpisodesSince',
-    'updatePlayCounts', 'updateRatings', 'updateStatus', 'sendRatings', 'allRatingsInStars', 'tickDifferences', 'playCountHours', 'lastPlayCountUpdate', 'checkInAt', 'lastCheckIn'] as const) {
+    'updatePlayCounts', 'updateRatings', 'updateStatus', 'sendRatings', 'allRatingsInStars', 'tickDifferences', 'playCountHours', 'lastPlayCountUpdate', 'checkInAt', 'checkInSwarm', 'lastCheckIn'] as const) {
     if (saved[key] !== undefined) (settings as unknown as Record<string, unknown>)[key] = saved[key]
   }
   settings.fileNameReplacements = { ...settings.fileNameReplacements, ...saved.fileNameReplacements }
