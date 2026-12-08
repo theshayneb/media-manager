@@ -857,14 +857,18 @@ export class PlexSync {
           }
           // A check offers sending your rating to Plex whenever the two differ (you pick which wins);
           // a sync only when the note's is the one that changed.
-          const offerToPlex = genreCheck ? ratingChecked && Boolean(rating?.note && rating.note !== rating.plex) : asking && this.settings.sendRatings && rating?.direction === 'toPlex'
+          // The daily check-in (which reads music files) asks too.
+          const checkInAsking = this.readMusicFiles && this.settings.askBeforeChanges && Boolean(this.approve)
+          const offerToPlex = genreCheck
+            ? ratingChecked && Boolean(rating?.note && rating.note !== rating.plex)
+            : (asking || checkInAsking) && this.settings.sendRatings && rating?.direction === 'toPlex'
           const toPlex = offerToPlex && this.plex && rating?.note
             && this.settings.keptValues[`${item.ratingKey}|plexRating`] !== String(rating.note) ? rating.note : null
           // Remembered only when the note and Plex agree (or one was just made to match the other).
           if (rating && (rating.note ?? 0) === rating.plex) this.seeRating(item.ratingKey, rating.plex)
           const links = asking ? this.planLinks(file, item, lib) : null
           // A music file's own tag or lyrics file that differs from the note: offered to be written from the note.
-          const fileWrites = genreCheck || asking || (this.readMusicFiles && this.settings.askBeforeChanges && Boolean(this.approve)) ? this.planFileWrites(file, item, lib, genreCheck ? chosenOf(lib) : null) : []
+          const fileWrites = genreCheck || asking || checkInAsking ? this.planFileWrites(file, item, lib, genreCheck ? chosenOf(lib) : null) : []
           let checks: Checks | null = null
           try {
             checks = compareHere(lib) ? await this.planFullCheck(file, item, lib, kind, chosenOf(lib)) : asking ? this.planChecks(file, item, lib) : null
@@ -927,7 +931,7 @@ export class PlexSync {
           }
           lines.push(...this.rescaleLines(rescale))
           if (toPlex) {
-            lines.push({ key: 'plexRating', label: 'Your rating in Plex', current: rating!.plex ? ratingLabel(rating!.plex, 'stars', (item.userRating ?? 0) / 2) : null, value: ratingLabel(toPlex), edit: 'text', unticked: genreCheck || !this.settings.tickDifferences })
+            lines.push({ key: 'plexRating', label: 'Your rating in Plex', current: rating!.plex ? ratingLabel(rating!.plex, 'stars', (item.userRating ?? 0) / 2) : null, value: ratingLabel(toPlex), edit: 'text', unticked: rating!.plex > 0 && (genreCheck || !this.settings.tickDifferences) })
           }
           for (const c of countChoices) {
             const sourceName = (from: 'plex' | 'lastfm') => from === 'plex' ? 'Plex' : 'Last.fm'

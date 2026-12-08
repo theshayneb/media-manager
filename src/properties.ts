@@ -454,14 +454,15 @@ export function noteStars(value: unknown, scale: RatingScale = 'stars'): number 
 /**
  * Which way a rating should go, given the note's stars, Plex's (0: none) and the rating both last
  * agreed on (undefined: never): 'toNote' when Plex's changed since (or, never having agreed, when
- * Plex has one), 'toPlex' when only the note's did (or, never having agreed, when only the note
- * has one), else null. A rating removed in Plex leaves the note's alone.
+ * Plex has one), 'toPlex' when only the note's did, else null. Plex without a rating always gets
+ * the note's: ratings are never cleared in Plex on purpose, only lost (a rescan, a re-matched track).
  */
 export function ratingDirection(note: number | null, plex: number, lastSeen: number | undefined): 'toNote' | 'toPlex' | null {
   if ((note ?? 0) === plex) return null
+  if (plex === 0) return note ? 'toPlex' : null
   if (lastSeen === undefined) return plex > 0 ? 'toNote' : note ? 'toPlex' : null
-  // Plex's changed: it wins (a rating removed in Plex leaves the note's alone).
-  if (plex !== lastSeen) return plex > 0 ? 'toNote' : null
+  // Plex's changed: it wins.
+  if (plex !== lastSeen) return 'toNote'
   return note ? 'toPlex' : null
 }
 

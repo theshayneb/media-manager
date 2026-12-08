@@ -663,7 +663,7 @@ export class PlexNotesSettingTab extends PluginSettingTab {
 
     new Setting(containerEl)
       .setName('Send ratings to Plex')
-      .setDesc('When you change a rating in a note, the sync\'s pop-up offers to send it to Plex (so only with "Ask before every change" on).')
+      .setDesc('When you change a rating in a note, or Plex has none, the pop-ups of syncs and the daily check-in offer to send it to Plex (so only with "Ask before every change" on).')
       .addToggle(toggle => toggle
         .setValue(settings.sendRatings)
         .onChange(async value => {

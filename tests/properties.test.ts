@@ -265,8 +265,9 @@ describe('ratings both ways', () => {
     expect(ratingDirection(2, 4, 4)).toBe('toPlex')
     // Changed in Plex since.
     expect(ratingDirection(4, 5, 4)).toBe('toNote')
-    // Removed in Plex: the note's is left alone.
-    expect(ratingDirection(4, 0, 4)).toBeNull()
+    // None in Plex (lost, never cleared on purpose): the note's goes back.
+    expect(ratingDirection(4, 0, 4)).toBe('toPlex')
+    expect(ratingDirection(null, 0, 4)).toBeNull()
     expect(ratingDirection(null, 4, undefined)).toBe('toNote')
   })
 })

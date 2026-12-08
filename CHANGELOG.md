@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.0.220] - 2026-12-08
+
+- A song (or movie, show) with a rating in its note but none in Plex is always offered to Plex, ticked, even if Plex had a rating before and lost it (a rescan or a re-matched track). Before, a rating missing from Plex after they'd once agreed was taken as cleared on purpose and never offered.
+- The daily check-in's pop-ups offer sending ratings to Plex too, not just syncs started by hand (needs "Send ratings to Plex" on).
+
 ## [0.0.219] - 2026-12-04
 
 - When you add a book you read to a daily note's Related (in the "Add to your daily notes?" pop-up), "📖 reading" is also added at the end of that daily note's Activities. Nothing already there is changed or removed, and it isn't added again if the note already has it. The pop-up's book rows say so.
