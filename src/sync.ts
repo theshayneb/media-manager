@@ -45,6 +45,7 @@ import { addGameDay, addReaction, finishedKey, finishSeen, gameDaysToAsk, played
 import { episodeEntry, episodesByDay, episodesOn, withActivity, type WatchedEpisode, gamesPlayed, inWindow, isListedShow, insertEntries, linkTarget, moviesByDay, relatedKey, watchedEpisodes, watchedMovies, withRelated, type HistoryEntry, type WatchedMovie } from './daily-episodes'
 import { PlexClient } from './plex'
 import { HltbClient } from './hltb'
+import { excludedByChoice, rememberChoice, type RememberedChoice } from './approval-memory'
 import { buildFrontmatter, DEFAULT_TAGS, playCount, CHECKED_SOURCES, HLTB_SOURCES, LENGTH_SOURCES, sameLengthOtherForm, linkPropertyNames, checkValue, listOf, PLAY_SOURCES, MIRRORED_SOURCES, noteStars, ratingDirection, ratingLabel, RATING_SOURCES, starEmoji, type RatingScale, sameLyrics, sameValue, sourceValue, userStars, vagueDate, playtimeShrinks, STATUS_SOURCES, statusMovesForward, collectionStatus, gameStarted, UNCHECKED_SOURCES, usesSource, type FieldSource, type PropertyMapping } from './properties'
 import { SteamClient } from './steam'
 import { readSteamCollections } from './steam-local'
@@ -266,7 +267,7 @@ export class PlexSync {
   private hltb: HltbClient | null = null
 
   /** "Apply to all the rest" was chosen, per kind of approval, with the lines unticked then. */
-  private readonly approvedAll: Record<ApprovalRequest['action'], Set<string> | null> = { create: null, change: null }
+  private readonly approvedAll: Record<ApprovalRequest['action'], RememberedChoice | null> = { create: null, change: null }
 
   constructor(
     private readonly app: App,
@@ -320,7 +321,7 @@ export class PlexSync {
   /** A check of only some libraries: their settings keys (null: every library). */
   private onlyLibraries: Set<string> | null = null
   /** "Apply to the rest of this group": the lines left unticked then, by group. */
-  private readonly approvedGroups = new Map<string, Set<string>>()
+  private readonly approvedGroups = new Map<string, RememberedChoice>()
   /** Songs (`songKey`) the music libraries have more than one version of, for `planCountChoices`. */
   private songsWithVersions = new Set<string>()
 
@@ -516,7 +517,7 @@ export class PlexSync {
     const remembered = this.approvedAll[request.action] ?? (request.groupKey ? this.approvedGroups.get(request.groupKey) : undefined)
     // "All the rest" leaves out what was unticked then, and anything that would start unticked here
     // (a link, status, rating or image of your own): those are never changed without being seen.
-    if (remembered) return { excluded: new Set([...remembered, ...locked, ...request.lines.filter(l => l.unticked).map(l => l.key)]), edits: {} }
+    if (remembered) return { excluded: new Set([...excludedByChoice(request.lines, remembered), ...locked, ...request.lines.filter(l => l.unticked).map(l => l.key)]), edits: {} }
     const shown = this.withSources(request.action === 'change' ? this.withWholeNote(request, lib) : request, item, lib)
     const { choice, excluded, edits, mergeWith, locked: lockedNow } = await this.approve(shown)
     // "Never for this note": remembered for this note whatever was chosen.
@@ -531,8 +532,8 @@ export class PlexSync {
     // "All the rest" repeats the unticked lines (not ones locked for this note alone), not this note's edits.
     const unticked = new Set(excluded.filter(key => !lockedKeys.has(key)))
     const skipped = new Set([...excluded, ...locked])
-    if (choice === 'all') this.approvedAll[request.action] = unticked
-    if (choice === 'group' && request.groupKey) this.approvedGroups.set(request.groupKey, unticked)
+    if (choice === 'all') this.approvedAll[request.action] = rememberChoice(request.lines, unticked)
+    if (choice === 'group' && request.groupKey) this.approvedGroups.set(request.groupKey, rememberChoice(request.lines, unticked))
     if (choice === 'stop') result.stopped = true
     if (choice === 'apply' || choice === 'all' || choice === 'group') {
       try {
