@@ -20,6 +20,8 @@ export interface Decision {
   mergeWith?: string
   /** Labels of the lines marked "Never for this note": never changed in this note again. */
   locked?: string[]
+  /** Keys in `edits` that hold just what was offered (a list as it was shown), not a change of yours. */
+  asOffered?: string[]
 }
 
 /** How an editable value is typed: plain text, a comma-separated list, or a number. */
@@ -104,6 +106,8 @@ export class ApprovalModal extends Modal {
   // "pmn" prefix: avoid clashing with undocumented members of Obsidian's own class.
   private pmnDecided = false
   private readonly pmnExcluded = new Set<string>()
+  /** List lines left as they were offered (their edit is only the list shown). */
+  private readonly pmnUntouched = new Set<string>()
   private readonly pmnEdits: Record<string, string | string[]> = {}
   private pmnMergeWith?: string
   /** Labels marked "Never for this note". */
@@ -562,7 +566,11 @@ export class ApprovalModal extends Modal {
       const added = new Set(line.unticked ? [] : additions)
       const removed = new Set<string>()
       const result = () => [...current.filter(v => !removed.has(v)), ...additions.filter(v => added.has(v))]
+      const addedAtFirst = new Set(added)
       const update = () => {
+        const untouched = !removed.size && added.size === addedAtFirst.size && [...added].every(v => addedAtFirst.has(v))
+        if (untouched) this.pmnUntouched.add(line.key)
+        else this.pmnUntouched.delete(line.key)
         const list = result()
         const same = list.length === current.length && list.every((v, i) => v === current[i])
         if (same) this.pmnExcluded.add(line.key)
@@ -624,9 +632,12 @@ export class ApprovalModal extends Modal {
       const additions = offered.filter(v => !has(base, v))
       if (!additions.length) return
       const picked = new Set(line.unticked ? [] : additions)
+      const pickedAtFirst = new Set(picked)
       body.createDiv({ cls: 'pmn-review-label', text: title })
       const chips = body.createDiv('pmn-review-chips')
       const update = () => {
+        if (picked.size === pickedAtFirst.size && [...picked].every(v => pickedAtFirst.has(v))) this.pmnUntouched.add(line.key)
+        else this.pmnUntouched.delete(line.key)
         if (!picked.size) this.pmnExcluded.add(line.key)
         else {
           this.pmnExcluded.delete(line.key)
@@ -842,7 +853,7 @@ export class ApprovalModal extends Modal {
 
   private pmnDecide(choice: Choice): void {
     this.pmnDecided = true
-    this.pmnResolve({ choice, excluded: [...this.pmnExcluded], edits: { ...this.pmnEdits }, mergeWith: this.pmnMergeWith, locked: [...this.pmnLocked] })
+    this.pmnResolve({ choice, excluded: [...this.pmnExcluded], edits: { ...this.pmnEdits }, mergeWith: this.pmnMergeWith, locked: [...this.pmnLocked], asOffered: [...this.pmnUntouched] })
     this.close()
   }
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { excludedByChoice, rememberChoice } from '../src/approval-memory'
+import { excludedByChoice, mustAskAgain, rememberChoice } from '../src/approval-memory'
 
 describe('choices carried to the rest of a group', () => {
   it('keeps a property turned down even when its line has another kind of key', () => {
@@ -17,5 +17,19 @@ describe('choices carried to the rest of a group', () => {
   it('nothing unticked carries nothing', () => {
     const lines = [{ key: 'fix:Genre', label: 'Genre' }]
     expect(excludedByChoice(lines, rememberChoice(lines, new Set()))).toEqual([])
+  })
+})
+
+describe('partly changed properties', () => {
+  it('shows a later note again when it has a property you changed partly', () => {
+    const first = [{ key: 'fix:Genre', label: 'Genre' }, { key: 'update:Status', label: 'Status' }]
+    const remembered = rememberChoice(first, new Set(), { 'fix:Genre': ['Drama'] })
+    expect(mustAskAgain([{ key: 'add:Genre', label: 'Genre' }], new Set(), remembered)).toBe(true)
+    expect(mustAskAgain([{ key: 'update:Status', label: 'Status' }], new Set(), remembered)).toBe(false)
+  })
+  it('an edit to a line left unticked is no change', () => {
+    const first = [{ key: 'fix:Genre', label: 'Genre' }]
+    const remembered = rememberChoice(first, new Set(['fix:Genre']), { 'fix:Genre': ['Drama'] })
+    expect(mustAskAgain(first, new Set(['fix:Genre']), remembered)).toBe(false)
   })
 })

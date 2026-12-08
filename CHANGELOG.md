@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.0.222] - 2026-12-08
+
+- After "Apply to the rest of this group" or "Apply to every note left", a note with a property you changed only partly on the note you answered (a value edited, some of the offered genres or tags taken away) is shown to you again instead of getting the full suggestion. Its other properties start as you answered them there.
+
 ## [0.0.221] - 2026-12-08
 
 - "Apply to the rest of this group" and "Apply to every note left" now keep a property you turned down turned down on the notes after it. Before, they only recognised the very same kind of change, so a property that came up another way on a later note (Genre filled in on an empty note vs. corrected on another, a song's Progress from Plex vs. Plex or Last.fm) got the suggested change.

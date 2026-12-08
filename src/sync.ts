@@ -45,7 +45,7 @@ import { addGameDay, addReaction, finishedKey, finishSeen, gameDaysToAsk, played
 import { episodeEntry, episodesByDay, episodesOn, withActivity, type WatchedEpisode, gamesPlayed, inWindow, isListedShow, insertEntries, linkTarget, moviesByDay, relatedKey, watchedEpisodes, watchedMovies, withRelated, type HistoryEntry, type WatchedMovie } from './daily-episodes'
 import { PlexClient } from './plex'
 import { HltbClient } from './hltb'
-import { excludedByChoice, rememberChoice, type RememberedChoice } from './approval-memory'
+import { excludedByChoice, mustAskAgain, rememberChoice, type RememberedChoice } from './approval-memory'
 import { buildFrontmatter, DEFAULT_TAGS, playCount, CHECKED_SOURCES, HLTB_SOURCES, LENGTH_SOURCES, sameLengthOtherForm, linkPropertyNames, checkValue, listOf, PLAY_SOURCES, MIRRORED_SOURCES, noteStars, ratingDirection, ratingLabel, RATING_SOURCES, starEmoji, type RatingScale, sameLyrics, sameValue, sourceValue, userStars, vagueDate, playtimeShrinks, STATUS_SOURCES, statusMovesForward, collectionStatus, gameStarted, UNCHECKED_SOURCES, usesSource, type FieldSource, type PropertyMapping } from './properties'
 import { SteamClient } from './steam'
 import { readSteamCollections } from './steam-local'
@@ -517,9 +517,14 @@ export class PlexSync {
     const remembered = this.approvedAll[request.action] ?? (request.groupKey ? this.approvedGroups.get(request.groupKey) : undefined)
     // "All the rest" leaves out what was unticked then, and anything that would start unticked here
     // (a link, status, rating or image of your own): those are never changed without being seen.
-    if (remembered) return { excluded: new Set([...excludedByChoice(request.lines, remembered), ...locked, ...request.lines.filter(l => l.unticked).map(l => l.key)]), edits: {} }
+    if (remembered) {
+      const out = new Set([...excludedByChoice(request.lines, remembered), ...locked, ...request.lines.filter(l => l.unticked).map(l => l.key)])
+      if (!mustAskAgain(request.lines, out, remembered)) return { excluded: out, edits: {} }
+      // A property you changed only partly on the note answered: this one is shown, with the rest as answered there.
+      request = { ...request, lines: request.lines.map(l => out.has(l.key) ? { ...l, unticked: true } : l) }
+    }
     const shown = this.withSources(request.action === 'change' ? this.withWholeNote(request, lib) : request, item, lib)
-    const { choice, excluded, edits, mergeWith, locked: lockedNow } = await this.approve(shown)
+    const { choice, excluded, edits, mergeWith, locked: lockedNow, asOffered } = await this.approve(shown)
     // "Never for this note": remembered for this note whatever was chosen.
     const newlyLocked = request.lines.filter(l => lockedNow?.includes(l.label))
     if (newlyLocked.length) {
@@ -532,8 +537,10 @@ export class PlexSync {
     // "All the rest" repeats the unticked lines (not ones locked for this note alone), not this note's edits.
     const unticked = new Set(excluded.filter(key => !lockedKeys.has(key)))
     const skipped = new Set([...excluded, ...locked])
-    if (choice === 'all') this.approvedAll[request.action] = rememberChoice(request.lines, unticked)
-    if (choice === 'group' && request.groupKey) this.approvedGroups.set(request.groupKey, rememberChoice(request.lines, unticked))
+    // Only your own changes count as a partly changed property (a list as shown isn't one).
+    const changedByYou = Object.fromEntries(Object.entries(edits ?? {}).filter(([key]) => !asOffered?.includes(key)))
+    if (choice === 'all') this.approvedAll[request.action] = rememberChoice(request.lines, unticked, changedByYou)
+    if (choice === 'group' && request.groupKey) this.approvedGroups.set(request.groupKey, rememberChoice(request.lines, unticked, changedByYou))
     if (choice === 'stop') result.stopped = true
     if (choice === 'apply' || choice === 'all' || choice === 'group') {
       try {
