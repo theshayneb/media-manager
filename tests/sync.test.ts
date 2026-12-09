@@ -59,7 +59,7 @@ vi.mock('obsidian', () => {
 })
 
 // Steam's local files (desktop only) are read through this; each test says what it finds.
-vi.mock('../src/steam-local', () => ({ readSteamCollections: vi.fn(() => null) }))
+vi.mock('../src/steam-local', () => ({ readSteamCollections: vi.fn(() => null), readLocalPlaytimes: vi.fn(() => null) }))
 // Music files' own tags (desktop only) are read through this; each test says what it finds.
 vi.mock('../src/lastfm', () => ({ userPlayCounts: vi.fn(() => Promise.resolve(null)), similarTracks: vi.fn(() => Promise.resolve([])), testLastfmKey: vi.fn() }))
 vi.mock('../src/music-files', () => ({ readFileTags: vi.fn(() => null), lyricsOf: (tags: { USLT?: string[] } | null) => tags?.USLT?.[0] ?? null, writeOwnTag: vi.fn(() => null) }))
@@ -68,7 +68,7 @@ import type { ApprovalRequest, Choice, Decision, OwnerRequest } from '../src/app
 import type { PlexNotesSettings } from '../src/config'
 
 const { PlexSync } = await import('../src/sync')
-const { readSteamCollections } = await import('../src/steam-local')
+const { readSteamCollections, readLocalPlaytimes } = await import('../src/steam-local')
 const { readFileTags, writeOwnTag } = await import('../src/music-files')
 const { SteamClient } = await import('../src/steam')
 SteamClient.storeGapMs = 0
@@ -771,6 +771,32 @@ describe('PlexSync', () => {
     expect(result.playCounts).toEqual(['Media/Video Games/Portal 2.md'])
     expect(frontmatter.get('Media/Video Games/Portal 2.md')!['Total Playtime']).toBe(2)
     expect(requested.some(u => u.includes('appdetails'))).toBe(false)
+  })
+
+  it('offers both Steam playtimes to choose from when the web service and the Steam app disagree', async () => {
+    steamResponses = {
+      'https://api.steampowered.com/IPlayerService/GetOwnedGames': { response: { games: [{ appid: 2644100, name: 'Allogloom', playtime_forever: 36 }] } },
+    }
+    const note = 'Media/Video Games/Allogloom.md'
+    const { app, frontmatter } = makeApp({ [note]: { Link: 'https://store.steampowered.com/app/2644100/', 'Total Playtime': 0.6 } })
+    const settings = settingsWith({ serverUrl: '', token: '', askBeforeChanges: true, updatePlayCounts: true, steam: { apiKey: 'k', account: '76561197960287930', includeFreeGames: false } })
+    settings.libraries = {}
+    const { ensureSteamLibrary } = await import('../src/config')
+    ensureSteamLibrary(settings)
+    vi.mocked(readLocalPlaytimes).mockReturnValue(new Map([[2644100, 234]]))
+    let shown: ApprovalRequest | null = null
+    const approve = vi.fn((r: ApprovalRequest): Promise<Decision> => {
+      if (r.path === note) shown = r
+      return Promise.resolve({ choice: 'apply', excluded: [] })
+    })
+    await new PlexSync(app as never, settings, () => Promise.resolve(), approve).run(() => {})
+    vi.mocked(readLocalPlaytimes).mockReturnValue(null)
+    const lines = shown!.lines.filter(l => l.label === 'Total Playtime')
+    // The note already has the web service's: only the app's is offered, unticked, the other shown beside it.
+    expect(lines.map(l => [l.key, l.value, l.unticked, l.source])).toEqual([['count:steamapp:Total Playtime', '3.9', true, 'Steam app (this computer)']])
+    expect(lines[0].also).toEqual([{ source: 'Steam (web)', value: '0.6', note: 'Same as now' }])
+    // Picked (nothing excluded): the app's goes in.
+    expect(frontmatter.get(note)!['Total Playtime']).toBe(3.9)
   })
 
   it('counts a game linked from a note as yours even when Steam leaves it out (free and never played)', async () => {

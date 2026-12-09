@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { accountId, collectionsByGame, gameItem, parseSteamAccount, parseSteamDate, plainText, portraitCandidates, steamFolders, withDetails } from '../src/steam-data'
+import { accountId, collectionsByGame, gameItem, parseSteamAccount, parseSteamDate, plainText, portraitCandidates, steamFolders, withDetails, parseVdf, localPlaytimes } from '../src/steam-data'
 
 describe('parseSteamAccount', () => {
   it('reads IDs, profile addresses and custom names', () => {
@@ -94,5 +94,45 @@ describe('Steam collections', () => {
     expect(accountId('76561197960287930')).toBe('22202')
     expect(steamFolders('win32', 'C:\\Users\\me')[0]).toBe('C:\\Program Files (x86)\\Steam')
     expect(steamFolders('darwin', '/Users/me')).toEqual(['/Users/me/Library/Application Support/Steam'])
+  })
+})
+
+describe('the Steam app\'s own playtimes', () => {
+  const vdf = `"UserLocalConfigStore"
+{
+	// comment
+	"Software"
+	{
+		"Valve"
+		{
+			"Steam"
+			{
+				"Apps"
+				{
+					"2644100"
+					{
+						"LastPlayed"		"1733700000"
+						"Playtime"		"234"
+						"Playtime2wks"		"60"
+					}
+					"3171410"
+					{
+						"Playtime"		"0"
+					}
+					"440" { "name" "a \\"quoted\\" one" "Playtime" "12" }
+				}
+			}
+		}
+	}
+}`
+  it('reads each game\'s minutes, any case, leaving out games never played', () => {
+    expect(new Map(localPlaytimes(parseVdf(vdf)))).toEqual(new Map([[2644100, 234], [440, 12]]))
+  })
+  it('keeps escaped quotes', () => {
+    const apps = ((((parseVdf(vdf).UserLocalConfigStore as Record<string, unknown>).Software as Record<string, unknown>).Valve as Record<string, unknown>).Steam as Record<string, unknown>).Apps as Record<string, Record<string, string>>
+    expect(apps['440'].name).toBe('a "quoted" one')
+  })
+  it('an unexpected file gives nothing', () => {
+    expect(localPlaytimes(parseVdf('garbage {')).size).toBe(0)
   })
 })

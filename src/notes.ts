@@ -68,6 +68,8 @@ export interface PlexItem {
   lyrics?: string
   /** Total playtime, in minutes. */
   playtimeMinutes?: number
+  /** Total playtime as the Steam app on this computer shows it, in minutes (desktop only). */
+  localPlaytimeMinutes?: number
   /** Playtime in the last two weeks, in minutes. */
   recentMinutes?: number
   developers?: string[]

@@ -48,7 +48,7 @@ import { HltbClient } from './hltb'
 import { excludedByChoice, mustAskAgain, rememberChoice, type RememberedChoice } from './approval-memory'
 import { buildFrontmatter, DEFAULT_TAGS, playCount, CHECKED_SOURCES, HLTB_SOURCES, LENGTH_SOURCES, sameLengthOtherForm, linkPropertyNames, checkValue, listOf, PLAY_SOURCES, MIRRORED_SOURCES, noteStars, ratingDirection, ratingLabel, RATING_SOURCES, starEmoji, type RatingScale, sameLyrics, sameValue, sourceValue, userStars, vagueDate, playtimeShrinks, STATUS_SOURCES, statusMovesForward, collectionStatus, gameStarted, UNCHECKED_SOURCES, usesSource, type FieldSource, type PropertyMapping } from './properties'
 import { SteamClient } from './steam'
-import { readSteamCollections } from './steam-local'
+import { readLocalPlaytimes, readSteamCollections } from './steam-local'
 import { lyricsOf, readFileTags, writeOwnTag } from './music-files'
 import { fileNotesText, fileTagList, isSongNotesRow, isSongTagsRow, songTagDiff, unionTags, withFileNotes } from './song-tags'
 import { userPlayCounts } from './lastfm'
@@ -185,6 +185,17 @@ interface CountChoice {
   offer: { plex: boolean, lastfm: boolean }
   /** The one that starts ticked, if any. */
   ticked: 'plex' | 'lastfm' | null
+}
+
+/** A game's playtime from Steam's web service and from the Steam app on this computer, to choose between (see `planPlaytimeChoices`). */
+interface PlaytimeChoice {
+  name: string
+  current: unknown
+  /** Hours: Steam's web service, and the Steam app here. */
+  steam: number
+  steamapp: number
+  /** Which are offered: those different from the note's. */
+  offer: { steam: boolean, steamapp: boolean }
 }
 
 /** A note's value to write to its music file's own tag (see `planFileWrites`). Lyrics are never written. */
@@ -375,6 +386,34 @@ export class PlexSync {
   }
 
   /**
+   * A game's playtime properties where Steam's web service and the Steam app on this computer
+   * disagree: both are shown to choose from (neither ticked; you know which is right), in place of
+   * the property's usual line (`replaced`). Either may be lower than the note's. A check only looks
+   * at the properties chosen. Turned down, not offered again while the note and both stay the same.
+   */
+  private planPlaytimeChoices(file: TFile, item: PlexItem, lib: LibrarySetting, chosen: Set<string> | null): { replaced: Set<string>, choices: PlaytimeChoice[] } | null {
+    if (lib.target !== 'game' || item.type !== 'game' || item.localPlaytimeMinutes === undefined) return null
+    const steam = Math.round((item.playtimeMinutes ?? 0) / 6) / 10
+    const steamapp = Math.round(item.localPlaytimeMinutes / 6) / 10
+    if (steam === steamapp) return null
+    const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {}
+    const locked = this.settings.lockedProperties[file.path] ?? []
+    const replaced = new Set<string>()
+    const choices: PlaytimeChoice[] = []
+    for (const m of lib.properties) {
+      const name = m.name.trim()
+      if (m.source !== 'playtime' || !name || (chosen && !chosen.has(name)) || locked.includes(name)) continue
+      replaced.add(name)
+      const current: unknown = frontmatter[name]
+      if (this.isKept(`${item.ratingKey}|count:${name}`, current, `${steam}/${steamapp}`)) continue
+      const now = typeof current === 'number' ? current : typeof current === 'string' && current.trim() ? parseFloat(current.replace(',', '.')) : NaN
+      const offer = { steam: now !== steam, steamapp: now !== steamapp }
+      choices.push({ name, current, steam, steamapp, offer })
+    }
+    return { replaced, choices }
+  }
+
+  /**
    * The music file's own tags (TXXX ones already in the file) and lyrics file whose value differs
    * from the note's, to offer writing the note's value there (a check: only the properties chosen).
    * Never offered for an empty note value, a tag the file lacks or has several values in, a lyrics
@@ -488,7 +527,7 @@ export class PlexSync {
       if (key.startsWith('rescale:')) return { source: 'This note, in the star scale', writesTo: 'This note' }
       if (key === 'rename') return { source: 'The library\'s file name format', writesTo: 'This note\'s file name' }
       if (key === 'file') return { source: 'The library\'s file name format' }
-      const name = key.slice(key.indexOf(':') + 1).replace(/^(plex|lastfm):/, '')
+      const name = key.slice(key.indexOf(':') + 1).replace(/^(plex|lastfm|steam|steamapp):/, '')
       return { source: sourceOf(name), writesTo: 'This note' }
     }
     return { ...request, lines: request.lines.map(line => {
@@ -681,8 +720,14 @@ export class PlexSync {
           const name = path.split('/').pop()!.replace(/\.md$/, '')
           games.push({ ratingKey: key, type: 'game', title: name, steamAppId: Number(key.slice(6)), playtimeMinutes: 0 })
         }
-        for (const item of games) {
-          entries.push({ item: collections ? { ...item, steamCollections: collections.get(item.steamAppId ?? 0) ?? [] } : item, lib })
+        // The playtime the Steam app on this computer shows, to compare with the web service's (desktop only).
+        const local = usesSource(lib.properties, 'playtime') ? readLocalPlaytimes(await this.steam!.steamId(), this.settings.steam.folder ?? '') : null
+        for (const game of games) {
+          let item = collections ? { ...game, steamCollections: collections.get(game.steamAppId ?? 0) ?? [] } : game
+          // A game the Steam app here has no time for (played only elsewhere) isn't compared.
+          const here = local?.get(item.steamAppId ?? 0)
+          if (here !== undefined) item = { ...item, localPlaytimeMinutes: here }
+          entries.push({ item, lib })
         }
         continue
       }
@@ -903,12 +948,25 @@ export class PlexSync {
             }
           }
           const countChoices = counts?.choices ?? []
+          // A game's playtime where Steam's web service and the Steam app here disagree: both, to choose from.
+          const times = genreCheck || asking || checkInAsking ? this.planPlaytimeChoices(file, item, lib, genreCheck ? chosenOf(lib) : null) : null
+          if (times?.replaced.size) {
+            if (plays) {
+              plays = { ...plays, names: plays.names.filter(n => !times.replaced.has(n)) }
+              if (!plays.names.length) plays = null
+            }
+            if (checks) {
+              checks.names = checks.names.filter(n => !times.replaced.has(n))
+              if (!checks.names.length) checks = null
+            }
+          }
+          const timeChoices = times?.choices ?? []
           // The rescaled rating is offered once, not again as a difference.
           if (checks && rescale) {
             checks.names = checks.names.filter(name => !rescale.names.includes(name))
             if (!checks.names.length) checks = null
           }
-          if (!renameTo && !fill && !plays && !links && !checks && !toPlex && !rescale && !fileWrites.length && !countChoices.length) continue
+          if (!renameTo && !fill && !plays && !links && !checks && !toPlex && !rescale && !fileWrites.length && !countChoices.length && !timeChoices.length) continue
 
           const lines: ApprovalLine[] = []
           const now = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {}
@@ -940,6 +998,14 @@ export class PlexSync {
           lines.push(...this.rescaleLines(rescale))
           if (toPlex) {
             lines.push({ key: 'plexRating', label: 'Your rating in Plex', current: rating!.plex ? ratingLabel(rating!.plex, 'stars', (item.userRating ?? 0) / 2) : null, value: ratingLabel(toPlex), edit: 'text', unticked: rating!.plex > 0 && (genreCheck || !this.settings.tickDifferences) })
+          }
+          for (const c of timeChoices) {
+            const sourceName = (from: 'steam' | 'steamapp') => from === 'steam' ? 'Steam (web)' : 'Steam app (this computer)'
+            const offered = (['steam', 'steamapp'] as const).filter(from => c.offer[from])
+            const also = (['steam', 'steamapp'] as const).filter(from => !c.offer[from]).map(from => ({ source: sourceName(from), value: String(c[from]), note: 'Same as now' }))
+            offered.forEach((from, i) => {
+              lines.push({ key: `count:${from}:${c.name}`, label: c.name, current: describeValue(c.current), value: String(c[from]), edit: 'number', unticked: true, source: sourceName(from), ...i === 0 && also.length ? { also } : {} })
+            })
           }
           for (const c of countChoices) {
             const sourceName = (from: 'plex' | 'lastfm') => from === 'plex' ? 'Plex' : 'Last.fm'
@@ -982,6 +1048,16 @@ export class PlexSync {
               const from = ticked.length > 1 ? ticked.find(f => f !== c.ticked)! : ticked[0]
               if (!from) {
                 this.keep(`${item.ratingKey}|count:${c.name}`, c.current, `${c.plex}/${c.lastfm}`)
+                continue
+              }
+              const edited = edits[`count:${from}:${c.name}`]
+              countValues[c.name] = edited === undefined ? c[from] : parseEdit(edited, 'number')
+            }
+            // A playtime from Steam's web service or the Steam app here, whichever you picked.
+            for (const c of timeChoices) {
+              const from = (['steam', 'steamapp'] as const).find(f => c.offer[f] && !excluded.has(`count:${f}:${c.name}`))
+              if (!from) {
+                this.keep(`${item.ratingKey}|count:${c.name}`, c.current, `${c.steam}/${c.steamapp}`)
                 continue
               }
               const edited = edits[`count:${from}:${c.name}`]

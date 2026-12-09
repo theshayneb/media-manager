@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.0.224] - 2026-12-09
+
+- On the desktop, a game's playtime is also read from the Steam app's own files (what its library shows). Where it differs from Steam's web service, syncs with "Ask before every change", the daily check-in and checks show both, "Steam (web)" and "Steam app (this computer)", for you to pick the right one (neither picked to start with; either may be lower than the note's). Turned down, it isn't asked again while the note and both numbers stay the same. Phones, and games the Steam app here has no time for, work as before.
+
 ## [0.0.223] - 2026-12-08
 
 - The daily check-in (automatic or "Check in now") ends with Better Calendars' "Catch up on Swarm history" review, as a fourth step, and waits until you close it. Skipped on a device where Better Calendars isn't enabled. Switch: "End the check-in with the Swarm review" under Syncing, on by default.
