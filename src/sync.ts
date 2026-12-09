@@ -46,9 +46,9 @@ import { episodeEntry, episodesByDay, episodesOn, withActivity, type WatchedEpis
 import { PlexClient } from './plex'
 import { HltbClient } from './hltb'
 import { excludedByChoice, mustAskAgain, rememberChoice, type RememberedChoice } from './approval-memory'
-import { buildFrontmatter, DEFAULT_TAGS, playCount, CHECKED_SOURCES, HLTB_SOURCES, LENGTH_SOURCES, sameLengthOtherForm, linkPropertyNames, checkValue, listOf, PLAY_SOURCES, MIRRORED_SOURCES, noteStars, ratingDirection, ratingLabel, RATING_SOURCES, starEmoji, type RatingScale, sameLyrics, sameValue, sourceValue, userStars, vagueDate, playtimeShrinks, STATUS_SOURCES, statusMovesForward, collectionStatus, gameStarted, UNCHECKED_SOURCES, usesSource, type FieldSource, type PropertyMapping } from './properties'
+import { buildFrontmatter, FIELD_SOURCES, DEFAULT_TAGS, playCount, CHECKED_SOURCES, HLTB_SOURCES, LENGTH_SOURCES, sameLengthOtherForm, linkPropertyNames, checkValue, listOf, PLAY_SOURCES, MIRRORED_SOURCES, noteStars, ratingDirection, ratingLabel, RATING_SOURCES, starEmoji, type RatingScale, sameLyrics, sameValue, sourceValue, userStars, vagueDate, playtimeShrinks, STATUS_SOURCES, statusMovesForward, collectionStatus, gameStarted, UNCHECKED_SOURCES, usesSource, type FieldSource, type PropertyMapping } from './properties'
 import { SteamClient } from './steam'
-import { readLocalPlaytimes, readSteamCollections } from './steam-local'
+import { localPlaytimeFile, readLocalPlaytimes, readSteamCollections } from './steam-local'
 import { lyricsOf, readFileTags, writeOwnTag } from './music-files'
 import { fileNotesText, fileTagList, isSongNotesRow, isSongTagsRow, songTagDiff, unionTags, withFileNotes } from './song-tags'
 import { userPlayCounts } from './lastfm'
@@ -1761,6 +1761,52 @@ export class PlexSync {
    * don't come in: the Music library's tags row, the Plex item the note is tied to, the file Plex
    * gives for it, whether it can be read here, and what's in it compared with the note.
    */
+  /**
+   * What Media Manager sees about a game note's playtime, without changing anything: which of the
+   * library's properties hold Steam's playtime, Steam's web service's number, and the Steam app's
+   * own on this computer (where it looked, whether it was read).
+   */
+  async gamePlaytimeReport(file: TFile): Promise<string[]> {
+    const out: string[] = []
+    const lib = this.settings.libraries[STEAM_LIBRARY] as LibrarySetting | undefined
+    if (!lib) return ['There\'s no Steam library in the settings.']
+    const fm = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {}
+    const rows = lib.properties.filter(m => m.source === 'playtime' && m.name.trim())
+    for (const m of lib.properties.filter(m => m.name.trim())) {
+      if (m.source === 'playtime') out.push(`✓ ${m.name.trim()} holds Steam's playtime (now ${describeValue(fm[m.name.trim()]) ?? 'empty'}).`)
+    }
+    if (!rows.length) out.push(`✗ None of ${lib.title}'s properties has the source "Game: total playtime in hours (Steam)", so no playtime is read or compared.`)
+    for (const name of Object.keys(fm).filter(n => /progress|playtime|play time/i.test(n) && !rows.some(r => r.name.trim() === n))) {
+      const row = lib.properties.find(m => m.name.trim().toLowerCase() === name.toLowerCase())
+      out.push(row ? `✗ This note's ${name} (${describeValue(fm[name]) ?? 'empty'}) comes from the source "${FIELD_SOURCES[row.source] ?? row.source}", not Steam's playtime.` : `✗ This note's ${name} (${describeValue(fm[name]) ?? 'empty'}) isn't one of ${lib.title}'s properties, so nothing reads or compares it.`)
+    }
+    const key = [...linkPropertyNames(lib.properties), 'Link'].map(name => ratingKeyFromLink(fm[name])).find(k => k?.startsWith('steam-'))
+      ?? Object.entries(this.settings.merged).find(([k, m]) => m.path === file.path && k.startsWith('steam-'))?.[0]
+    if (!key) return [...out, '✗ This note has no Steam store link (or tie), so it isn\'t known which game it is.']
+    const appId = Number(key.slice(6))
+    out.push(`Steam app ${appId}.`)
+    const { apiKey, account, includeFreeGames, folder } = this.settings.steam
+    if (!apiKey?.trim() || !account?.trim()) return [...out, '✗ Steam isn\'t set up (API key and account).']
+    const steam = new SteamClient(apiKey.trim(), account.trim(), includeFreeGames)
+    const hoursOf = (minutes: number) => `${Math.round(minutes / 6) / 10} hours (${minutes} min)`
+    try {
+      const game = (await steam.ownedGames()).find(g => g.steamAppId === appId)
+      out.push(game ? `Steam (web): ${hoursOf(game.playtimeMinutes ?? 0)}.` : '✗ Steam (web) doesn\'t list this game among yours (a Family Sharing game, or not owned on this account), so it has no playtime for it.')
+    } catch (err) {
+      out.push(`✗ Steam (web) couldn't be asked: ${errorText(err)}`)
+    }
+    const local = localPlaytimeFile(await steam.steamId(), folder ?? '')
+    if (!local.tried.length) out.push('✗ The Steam app\'s own files can only be read on the desktop.')
+    else if (!local.path) {
+      out.push(`✗ The Steam app's playtime file wasn't found. Looked in: ${local.tried.join(' · ')}${local.error ? ` (${local.error})` : ''}. If Steam is installed elsewhere, set its folder in the Steam settings.`)
+    } else {
+      out.push(`✓ Read ${local.path} (${local.times?.size ?? 0} games with playtime).`)
+      const here = local.times?.get(appId)
+      out.push(here === undefined ? '✗ The Steam app here has no playtime for this game (played only on another device?), so nothing is compared.' : `Steam app (this computer): ${hoursOf(here)}.`)
+    }
+    return out
+  }
+
   async songFileReport(file: TFile): Promise<string[]> {
     const out: string[] = []
     const music = Object.values(this.settings.libraries).filter(l => l.target === 'music')

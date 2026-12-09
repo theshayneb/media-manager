@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.0.225] - 2026-12-09
+
+- New command "What does Steam say about this game's playtime?": for the open game note, which property holds Steam's playtime (and where a Progress or playtime property gets its value instead), Steam's web service's number (or that it doesn't list the game), and the Steam app's own number on this computer, with the file it read or where it looked. Changes nothing.
+
 ## [0.0.224] - 2026-12-09
 
 - On the desktop, a game's playtime is also read from the Steam app's own files (what its library shows). Where it differs from Steam's web service, syncs with "Ask before every change", the daily check-in and checks show both, "Steam (web)" and "Steam app (this computer)", for you to pick the right one (neither picked to start with; either may be lower than the note's). Turned down, it isn't asked again while the note and both numbers stay the same. Phones, and games the Steam app here has no time for, work as before.

@@ -34,21 +34,30 @@ export function readSteamCollections(steamId: string, folder: string): Map<numbe
  * own files: desktop only (null on phones, or when the file isn't found).
  */
 export function readLocalPlaytimes(steamId: string, folder: string): Map<number, number> | null {
-  if (!Platform.isDesktopApp) return null
+  return localPlaytimeFile(steamId, folder).times
+}
+
+/** Where the Steam app's playtimes were looked for, the file read (if any) and what it says. */
+export function localPlaytimeFile(steamId: string, folder: string): { tried: string[], path: string | null, times: Map<number, number> | null, error?: string } {
+  const tried: string[] = []
+  if (!Platform.isDesktopApp) return { tried, path: null, times: null }
   const load = (window as unknown as { require?: (id: string) => unknown }).require
   const fs = load?.('fs') as NodeFs | undefined
   const os = load?.('os') as NodeOs | undefined
-  if (!fs || !os) return null
+  if (!fs || !os) return { tried, path: null, times: null }
   const folders = folder.trim() ? [folder.trim()] : steamFolders(os.platform(), os.homedir())
   const separator = os.platform() === 'win32' ? '\\' : '/'
+  let error: string | undefined
   for (const steam of folders) {
     const path = [steam.replace(/[\\/]+$/, ''), 'userdata', accountId(steamId), 'config', 'localconfig.vdf'].join(separator)
+    tried.push(path)
     try {
       if (!fs.existsSync(path)) continue
-      return localPlaytimes(parseVdf(fs.readFileSync(path, 'utf8')))
+      return { tried, path, times: localPlaytimes(parseVdf(fs.readFileSync(path, 'utf8'))) }
     } catch (err) {
+      error = err instanceof Error ? err.message : String(err)
       console.warn('Media Manager: could not read Steam playtimes from', path, err)
     }
   }
-  return null
+  return { tried, path: null, times: null, error }
 }

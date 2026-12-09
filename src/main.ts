@@ -263,6 +263,21 @@ export default class PlexMediaNotesPlugin extends Plugin {
     })
 
     this.addCommand({
+      id: 'game-playtime',
+      name: 'What does Steam say about this game\'s playtime?',
+      checkCallback: (checking: boolean) => {
+        const file = this.app.workspace.getActiveFile()
+        if (!file || file.extension !== 'md') return false
+        if (!checking) {
+          void new PlexSync(this.app, this.settings, () => this.saveSettings()).gamePlaytimeReport(file).then(
+            lines => new ReportModal(this.app, `${file.basename}: playtime`, lines).open(),
+            err => new Notice(`Couldn't read it: ${errorMessage(err)}`),
+          )
+        }
+        return true
+      },
+    })
+    this.addCommand({
       id: 'song-file',
       name: 'What does this song\'s music file say?',
       checkCallback: (checking: boolean) => {
