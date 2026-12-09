@@ -136,3 +136,10 @@ describe('the Steam app\'s own playtimes', () => {
     expect(localPlaytimes(parseVdf('garbage {')).size).toBe(0)
   })
 })
+
+describe('time played offline', () => {
+  it('counts in the playtime, as the Steam library does', () => {
+    expect(gameItem({ appid: 2644100, name: 'Allogloom', playtime_forever: 36, playtime_disconnected: 198 }).playtimeMinutes).toBe(234)
+    expect(gameItem({ appid: 620, playtime_forever: 754 }).playtimeMinutes).toBe(754)
+  })
+})

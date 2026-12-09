@@ -7,6 +7,8 @@ export interface OwnedGame {
   name?: string
   playtime_forever?: number
   playtime_2weeks?: number
+  /** Minutes played while Steam was offline, not (yet) in playtime_forever. */
+  playtime_disconnected?: number
   rtime_last_played?: number
 }
 
@@ -43,7 +45,8 @@ export function gameItem(game: OwnedGame): PlexItem {
     type: 'game',
     title: game.name?.trim() || `Steam app ${game.appid}`,
     steamAppId: game.appid,
-    playtimeMinutes: game.playtime_forever ?? 0,
+    // Time played offline is kept apart by Steam; its library counts it in.
+    playtimeMinutes: (game.playtime_forever ?? 0) + (game.playtime_disconnected ?? 0),
     recentMinutes: game.playtime_2weeks ?? 0,
     lastViewedAt: game.rtime_last_played || undefined,
   }

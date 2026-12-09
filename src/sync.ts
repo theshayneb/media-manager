@@ -48,6 +48,7 @@ import { HltbClient } from './hltb'
 import { excludedByChoice, mustAskAgain, rememberChoice, type RememberedChoice } from './approval-memory'
 import { buildFrontmatter, FIELD_SOURCES, DEFAULT_TAGS, playCount, CHECKED_SOURCES, HLTB_SOURCES, LENGTH_SOURCES, sameLengthOtherForm, linkPropertyNames, checkValue, listOf, PLAY_SOURCES, MIRRORED_SOURCES, noteStars, ratingDirection, ratingLabel, RATING_SOURCES, starEmoji, type RatingScale, sameLyrics, sameValue, sourceValue, userStars, vagueDate, playtimeShrinks, STATUS_SOURCES, statusMovesForward, collectionStatus, gameStarted, UNCHECKED_SOURCES, usesSource, type FieldSource, type PropertyMapping } from './properties'
 import { SteamClient } from './steam'
+import { gameItem } from './steam-data'
 import { localPlaytimeFile, readLocalPlaytimes, readSteamCollections } from './steam-local'
 import { lyricsOf, readFileTags, writeOwnTag } from './music-files'
 import { fileNotesText, fileTagList, isSongNotesRow, isSongTagsRow, songTagDiff, unionTags, withFileNotes } from './song-tags'
@@ -1791,9 +1792,15 @@ export class PlexSync {
     const hoursOf = (minutes: number) => `${Math.round(minutes / 6) / 10} hours (${minutes} min)`
     let owned: PlexItem[] = []
     try {
-      owned = await steam.ownedGames()
+      const raw = await steam.ownedGamesRaw()
+      owned = raw.map(gameItem)
       const game = owned.find(g => g.steamAppId === appId)
       out.push(game ? `Steam (web): ${hoursOf(game.playtimeMinutes ?? 0)}.` : '✗ Steam (web) doesn\'t list this game among yours (a Family Sharing game, or not owned on this account), so it has no playtime for it.')
+      const entry = raw.find(g => g.appid === appId)
+      if (entry) {
+        const times = Object.entries(entry).filter(([k]) => k.startsWith('playtime_')).map(([k, v]) => `${k} ${String(v)}`)
+        out.push(`Steam (web) sends, in minutes: ${times.join(', ')}.`)
+      }
     } catch (err) {
       out.push(`✗ Steam (web) couldn't be asked: ${errorText(err)}`)
     }

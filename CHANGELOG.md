@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.0.227] - 2026-12-09
+
+- A game's playtime from Steam's web service now includes time played offline, which Steam sends apart from the rest (`playtime_disconnected`) and its library counts in. Allogloom's 36 minutes online plus its offline time make the 3.9 hours the library shows.
+- "What does Steam say about this game's playtime?" also lists every playtime number Steam's web service sends for the game, in minutes.
+
 ## [0.0.226] - 2026-12-09
 
 - "What does Steam say about this game's playtime?" also lists the game's demos (from the Steam Store) and their own playtime, from Steam's web service and the Steam app on this computer: a demo has its own app ID and keeps its own time.

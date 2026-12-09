@@ -41,6 +41,11 @@ export class SteamClient {
 
   /** Every game the account owns (and free games played, if wanted), with playtimes. */
   async ownedGames(): Promise<PlexItem[]> {
+    return (await this.ownedGamesRaw()).map(gameItem)
+  }
+
+  /** Steam's own entries for every game the account owns, as it sends them. */
+  async ownedGamesRaw(): Promise<OwnedGame[]> {
     const id = await this.steamId()
     // Free games: played ones, ones added to the library but never played (free licences), and
     // newer ones Steam hasn't finished reviewing ("unvetted"), which are otherwise left out.
@@ -49,7 +54,7 @@ export class SteamClient {
     const body = await this.getJson(`${API}/IPlayerService/GetOwnedGames/v1/?${query}`) as { response?: { games?: OwnedGame[] } }
     const games = body.response?.games
     if (!games) throw new Error('Steam listed no games. In your Steam profile\'s privacy settings, set "Game details" to Public')
-    return games.map(gameItem)
+    return games
   }
 
   /** Tag names by ID, fetched once. */
