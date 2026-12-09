@@ -74,6 +74,12 @@ export class SteamClient {
     return SteamClient.tagNames
   }
 
+  /** The app IDs of a game's demos on the Steam Store (each keeps its own playtime). */
+  async demoIds(appId: number): Promise<number[]> {
+    const data = await this.appDetails(appId)
+    return (data?.demos ?? []).map(d => Number(d.appid)).filter(id => Number.isFinite(id) && id > 0)
+  }
+
   private async appDetails(appId: number): Promise<AppDetails | null> {
     for (let attempt = 0; attempt < 3; attempt++) {
       const wait = this.lastStoreRequest + SteamClient.storeGapMs - Date.now()

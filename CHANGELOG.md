@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.0.226] - 2026-12-09
+
+- "What does Steam say about this game's playtime?" also lists the game's demos (from the Steam Store) and their own playtime, from Steam's web service and the Steam app on this computer: a demo has its own app ID and keeps its own time.
+
 ## [0.0.225] - 2026-12-09
 
 - New command "What does Steam say about this game's playtime?": for the open game note, which property holds Steam's playtime (and where a Progress or playtime property gets its value instead), Steam's web service's number (or that it doesn't list the game), and the Steam app's own number on this computer, with the file it read or where it looked. Changes nothing.

@@ -21,6 +21,8 @@ export interface AppDetails {
   release_date?: { coming_soon?: boolean, date?: string }
   metacritic?: { score?: number }
   platforms?: { windows?: boolean, mac?: boolean, linux?: boolean }
+  /** The game's demos, each with its own app ID (and its own playtime). */
+  demos?: { appid: number }[]
 }
 
 /** What was typed as the Steam account: a 17-digit Steam ID, a profile URL, or a custom URL name. */

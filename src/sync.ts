@@ -1789,11 +1789,20 @@ export class PlexSync {
     if (!apiKey?.trim() || !account?.trim()) return [...out, '✗ Steam isn\'t set up (API key and account).']
     const steam = new SteamClient(apiKey.trim(), account.trim(), includeFreeGames)
     const hoursOf = (minutes: number) => `${Math.round(minutes / 6) / 10} hours (${minutes} min)`
+    let owned: PlexItem[] = []
     try {
-      const game = (await steam.ownedGames()).find(g => g.steamAppId === appId)
+      owned = await steam.ownedGames()
+      const game = owned.find(g => g.steamAppId === appId)
       out.push(game ? `Steam (web): ${hoursOf(game.playtimeMinutes ?? 0)}.` : '✗ Steam (web) doesn\'t list this game among yours (a Family Sharing game, or not owned on this account), so it has no playtime for it.')
     } catch (err) {
       out.push(`✗ Steam (web) couldn't be asked: ${errorText(err)}`)
+    }
+    // A demo has its own app ID and keeps its own playtime.
+    let demos: number[] = []
+    try {
+      demos = await steam.demoIds(appId)
+    } catch (err) {
+      out.push(`✗ The Steam Store couldn't be asked about demos: ${errorText(err)}`)
     }
     const local = localPlaytimeFile(await steam.steamId(), folder ?? '')
     if (!local.tried.length) out.push('✗ The Steam app\'s own files can only be read on the desktop.')
@@ -1804,6 +1813,12 @@ export class PlexSync {
       const here = local.times?.get(appId)
       out.push(here === undefined ? '✗ The Steam app here has no playtime for this game (played only on another device?), so nothing is compared.' : `Steam app (this computer): ${hoursOf(here)}.`)
     }
+    for (const demo of demos) {
+      const web = owned.find(g => g.steamAppId === demo)?.playtimeMinutes
+      const here = local.times?.get(demo)
+      out.push(`Its demo (Steam app ${demo}), counted separately: Steam (web) ${web === undefined ? 'doesn\'t list it' : hoursOf(web)}; Steam app (this computer) ${here === undefined ? 'has no time for it' : hoursOf(here)}.`)
+    }
+    if (!demos.length) out.push('It has no demo on the Steam Store.')
     return out
   }
 
