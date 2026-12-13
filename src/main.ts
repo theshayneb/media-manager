@@ -95,10 +95,13 @@ export default class PlexMediaNotesPlugin extends Plugin {
       for (const m of moved) m.path = file.path
       const ignored = this.settings.unmatchedIgnored.indexOf(oldPath)
       if (ignored >= 0) this.settings.unmatchedIgnored[ignored] = file.path
-      const locked = this.settings.lockedProperties[oldPath]
-      if (locked) {
-        delete this.settings.lockedProperties[oldPath]
-        this.settings.lockedProperties[file.path] = locked
+      let locked = false
+      for (const map of [this.settings.lockedProperties, this.settings.playlistsSeen, this.settings.playlistsLeftOut]) {
+        const entry = map[oldPath]
+        if (!entry) continue
+        delete map[oldPath]
+        map[file.path] = entry
+        locked = true
       }
       // A book note is remembered by its path (book:<path>), and so are notes set aside on the dashboard.
       let rekeyed = false

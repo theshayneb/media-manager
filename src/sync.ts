@@ -49,6 +49,7 @@ import { excludedByChoice, mustAskAgain, rememberChoice, type RememberedChoice }
 import { buildFrontmatter, FIELD_SOURCES, DEFAULT_TAGS, playCount, CHECKED_SOURCES, HLTB_SOURCES, LENGTH_SOURCES, sameLengthOtherForm, linkPropertyNames, checkValue, listOf, PLAY_SOURCES, MIRRORED_SOURCES, noteStars, ratingDirection, ratingLabel, RATING_SOURCES, starEmoji, type RatingScale, sameLyrics, sameValue, sourceValue, userStars, vagueDate, playtimeShrinks, STATUS_SOURCES, statusMovesForward, collectionStatus, gameStarted, UNCHECKED_SOURCES, usesSource, type FieldSource, type PropertyMapping } from './properties'
 import { SteamClient } from './steam'
 import { gameItem } from './steam-data'
+import { leftOutAfter, namesToAdd, takenOut } from './song-playlists'
 import { localPlaytimeFile, readLocalPlaytimes, readSteamCollections } from './steam-local'
 import { lyricsOf, readFileTags, writeOwnTag } from './music-files'
 import { fileNotesText, fileTagList, isSongNotesRow, isSongTagsRow, songTagDiff, unionTags, withFileNotes } from './song-tags'
@@ -186,6 +187,13 @@ interface CountChoice {
   offer: { plex: boolean, lastfm: boolean }
   /** The one that starts ticked, if any. */
   ticked: 'plex' | 'lastfm' | null
+}
+
+/** A Plex music playlist a song is in, with the entry Plex removes it by. */
+interface SongPlaylist {
+  key: string
+  title: string
+  itemId: number
 }
 
 /** A game's playtime from Steam's web service and from the Steam app on this computer, to choose between (see `planPlaytimeChoices`). */
@@ -384,6 +392,57 @@ export class PlexSync {
       choices.push({ name, current, plex, lastfm, offer, ticked })
     }
     return { replaced, choices }
+  }
+
+  /** Every song in a (not smart) Plex music playlist, by its rating key: the playlists it's in. */
+  private async readSongPlaylists(): Promise<Map<string, SongPlaylist[]>> {
+    const out = new Map<string, SongPlaylist[]>()
+    for (const p of await this.plex!.audioPlaylists()) {
+      if (p.smart === true || p.smart === 1 || p.smart === '1') continue
+      for (const entry of await this.plex!.playlistEntries(p.ratingKey)) {
+        if (!entry.ratingKey) continue
+        const key = String(entry.ratingKey)
+        out.set(key, [...out.get(key) ?? [], { key: p.ratingKey, title: p.title, itemId: entry.playlistItemID }])
+      }
+    }
+    return out
+  }
+
+  /** Remembers the playlist names now in a song's note, to tell later that you took one out. */
+  private notePlaylists(path: string, names: string[]): void {
+    const before = this.settings.playlistsSeen[path] ?? []
+    if (before.length === names.length && before.every((n, i) => n === names[i])) return
+    if (names.length) this.settings.playlistsSeen[path] = [...names]
+    else delete this.settings.playlistsSeen[path]
+    this.ratingsChanged = true
+  }
+
+  /**
+   * A song's Plex playlists against its note's Playlist property: names you took out since the
+   * last sync are remembered for good (and the song offered to be taken out of those playlists in
+   * Plex), and the playlists it's in that the note doesn't name are offered to be added. Null when
+   * there's nothing to ask.
+   */
+  private planSongPlaylists(file: TFile, item: PlexItem, playlists: Map<string, SongPlaylist[]>): { property: string, now: string[], add: string[], remove: SongPlaylist[] } | null {
+    const fm = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {}
+    const wanted = this.settings.collectionsProperty.trim() || 'Playlist'
+    const property = Object.keys(fm).find(k => k.toLowerCase() === wanted.toLowerCase()) ?? wanted
+    if ((this.settings.lockedProperties[file.path] ?? []).includes(property)) return null
+    const now = listOf(fm[property])
+    const inPlex = playlists.get(item.ratingKey) ?? []
+    const removed = takenOut(this.settings.playlistsSeen[file.path], now)
+    const before = this.settings.playlistsLeftOut[file.path] ?? []
+    const leftOut = leftOutAfter(before, removed, now)
+    if (leftOut.length !== before.length || leftOut.some((n, i) => n !== before[i])) {
+      if (leftOut.length) this.settings.playlistsLeftOut[file.path] = leftOut
+      else delete this.settings.playlistsLeftOut[file.path]
+      this.ratingsChanged = true
+    }
+    this.notePlaylists(file.path, now)
+    const add = namesToAdd(now, inPlex.map(p => p.title), leftOut)
+    const lower = removed.map(n => n.trim().toLowerCase())
+    const remove = inPlex.filter(p => lower.includes(p.title.trim().toLowerCase()))
+    return add.length || remove.length ? { property, now, add, remove } : null
   }
 
   /**
@@ -841,7 +900,17 @@ export class PlexSync {
         result.failed.push({ title: 'Last.fm', error: `play counts couldn't be read: ${errorText(err)}` })
       }
     }
-    if (renaming || filling || counting || genreCheck || comparing || sendingRatings) {
+    // Songs' Plex playlists, to go in their notes' Playlist property (full syncs only).
+    let songPlaylists: Map<string, SongPlaylist[]> | null = null
+    if (full && this.plex && active.some(([, lib]) => lib.target === 'music')) {
+      progress('Reading your Plex playlists…')
+      try {
+        songPlaylists = await this.readSongPlaylists()
+      } catch (err) {
+        result.failed.push({ title: 'Plex playlists', error: errorText(err) })
+      }
+    }
+    if (renaming || filling || counting || genreCheck || comparing || sendingRatings || songPlaylists) {
       progress('Checking existing notes…')
       // Every note's changes are worked out first, then asked about grouped by library and by which
       // properties change, so a run of the same kind of change can be approved one after another.
@@ -962,12 +1031,14 @@ export class PlexSync {
             }
           }
           const timeChoices = times?.choices ?? []
+          // A song's Plex playlists in its Playlist property, and ones you took out of it taken out in Plex.
+          const lists = songPlaylists && lib.target === 'music' && item.type === 'track' ? this.planSongPlaylists(file, item, songPlaylists) : null
           // The rescaled rating is offered once, not again as a difference.
           if (checks && rescale) {
             checks.names = checks.names.filter(name => !rescale.names.includes(name))
             if (!checks.names.length) checks = null
           }
-          if (!renameTo && !fill && !plays && !links && !checks && !toPlex && !rescale && !fileWrites.length && !countChoices.length && !timeChoices.length) continue
+          if (!renameTo && !fill && !plays && !links && !checks && !toPlex && !rescale && !fileWrites.length && !countChoices.length && !timeChoices.length && !lists) continue
 
           const lines: ApprovalLine[] = []
           const now = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {}
@@ -999,6 +1070,13 @@ export class PlexSync {
           lines.push(...this.rescaleLines(rescale))
           if (toPlex) {
             lines.push({ key: 'plexRating', label: 'Your rating in Plex', current: rating!.plex ? ratingLabel(rating!.plex, 'stars', (item.userRating ?? 0) / 2) : null, value: ratingLabel(toPlex), edit: 'text', unticked: rating!.plex > 0 && (genreCheck || !this.settings.tickDifferences) })
+          }
+          if (lists?.add.length) {
+            const list = [...lists.now, ...lists.add]
+            lines.push({ key: `update:${lists.property}`, label: lists.property, current: lists.now.length ? lists.now.join(', ') : null, value: list.join(', '), items: list, edit: 'list', source: 'Plex playlists' })
+          }
+          for (const p of lists?.remove ?? []) {
+            lines.push({ key: `plexPlaylist:${p.title}`, label: `In the Plex playlist ${p.title}`, current: 'In it', value: 'Taken out', source: `This note (you took ${p.title} out of its ${lists!.property})`, writesTo: 'Plex' })
           }
           for (const c of timeChoices) {
             const sourceName = (from: 'steam' | 'steamapp') => from === 'steam' ? 'Steam (web)' : 'Steam app (this computer)'
@@ -1116,9 +1194,25 @@ export class PlexSync {
               const edited = edits[`update:${name}`]
               return edited === undefined ? plays!.to[name] : parseEdit(edited, editKind(plays!.to[name]))
             }
-            if (!renameTo && !fill?.additions.length && !fill?.imageProperty && !playNames.length && !linkNames.length && !fixNames.length && !sending && !rescaleNames.length && !sendingToFiles.length && !Object.keys(countValues).length) {
+            const addingLists = Boolean(lists?.add.length) && !excluded.has(`update:${lists!.property}`)
+            const takingOut = (lists?.remove ?? []).filter(p => !excluded.has(`plexPlaylist:${p.title}`))
+            if (!renameTo && !fill?.additions.length && !fill?.imageProperty && !playNames.length && !linkNames.length && !fixNames.length && !sending && !rescaleNames.length && !sendingToFiles.length && !Object.keys(countValues).length && !addingLists && !takingOut.length) {
               result.declined++
               return
+            }
+            if (lists && (addingLists || takingOut.length)) {
+              try {
+                if (addingLists) {
+                  const edited = edits[`update:${lists.property}`]
+                  const list = Array.isArray(edited) ? edited : typeof edited === 'string' ? listOf(edited) : [...lists.now, ...lists.add]
+                  await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => { fm[lists.property] = list })
+                  this.notePlaylists(file.path, list)
+                  if (!result.filled.includes(file.path)) result.filled.push(file.path)
+                }
+                for (const p of takingOut) await this.plex!.removeFromPlaylist(p.key, p.itemId)
+              } catch (err) {
+                result.failed.push({ title: item.title, error: `playlists: ${errorText(err)}` })
+              }
             }
 
             try {

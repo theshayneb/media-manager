@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.0.228] - 2026-12-13
+
+- Songs' Plex playlists in their notes: every full sync adds the name of each (not smart) Plex music playlist a song is in to its note's Playlist property (offered in the pop-up, only ever adding).
+- Taking a playlist's name out of a song's Playlist property takes the song out of it for good: the next full sync offers to take it out of that playlist in Plex (ticked), never adds the name back, and a Base sending that playlist (the "Plex playlist" view) leaves the song out even when the Base's filter, such as Tempo, still fits ("you took Morning Mix out of its Playlist property"). Typing the name back in brings it back.
+
 ## [0.0.227] - 2026-12-09
 
 - A game's playtime from Steam's web service now includes time played offline, which Steam sends apart from the rest (`playtime_disconnected`) and its library counts in. Allogloom's 36 minutes online plus its offline time make the 3.9 hours the library shows.

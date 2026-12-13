@@ -145,6 +145,7 @@ beforeEach(async () => {
   responses.clear()
   requested.length = 0
   responses.set('/identity', { MediaContainer: { machineIdentifier: 'srv' } })
+  responses.set('/playlists', { MediaContainer: { Metadata: [] } })
   responses.set('/library/sections', { MediaContainer: { Directory: [
     { key: '1', title: 'Movies', type: 'movie' },
     { key: '2', title: 'TV Shows', type: 'show' },
@@ -1335,6 +1336,43 @@ describe('PlexSync', () => {
     expect(readFileTags).not.toHaveBeenCalled()
     vi.mocked(readFileTags).mockReset()
     vi.mocked(readFileTags).mockReturnValue(null)
+  })
+
+  it('puts a song\'s Plex playlists in its Playlist property, and takes it out of one you took out of the note', async () => {
+    const song = 'Media/Music/Radiohead - Karma Police.md'
+    const { app, frontmatter } = makeApp({ [song]: { Link: 'http://plex:32400/library/metadata/100', Playlist: ['Road trip'] } })
+    const settings = settingsWith({ askBeforeChanges: true })
+    settings.libraries = { 3: newLibrary('Music', 'artist', 'music') }
+    responses.set('/playlists', { MediaContainer: { Metadata: [{ ratingKey: '7', title: 'Morning Mix' }, { ratingKey: '8', title: 'Built by Plex', smart: 1 }] } })
+    responses.set('/playlists/7/items', { MediaContainer: { Metadata: [{ playlistItemID: 55, ratingKey: '100' }] } })
+    responses.set('/playlists/8/items', { MediaContainer: { Metadata: [{ playlistItemID: 66, ratingKey: '100' }] } })
+    responses.set('/playlists/7/items/55', { MediaContainer: {} })
+    const asked: ApprovalRequest[] = []
+    const approve = vi.fn((r: ApprovalRequest): Promise<Decision> => {
+      if (r.path === song) asked.push(r)
+      return Promise.resolve({ choice: 'apply', excluded: [] })
+    })
+    await new PlexSync(app as never, settings, () => Promise.resolve(), approve).run(() => {})
+    // Added to what the note already names; a smart playlist never.
+    expect(asked[0].lines.find(l => l.key === 'update:Playlist')).toMatchObject({ items: ['Road trip', 'Morning Mix'] })
+    expect(frontmatter.get(song)!.Playlist).toEqual(['Road trip', 'Morning Mix'])
+    expect(settings.playlistsSeen[song]).toEqual(['Road trip', 'Morning Mix'])
+
+    // Taken out of the note: offered to be taken out in Plex, never added back, and left out of the Base.
+    frontmatter.get(song)!.Playlist = ['Road trip']
+    asked.length = 0
+    await new PlexSync(app as never, settings, () => Promise.resolve(), approve).run(() => {})
+    expect(asked[0].lines.map(l => l.key)).toEqual(['plexPlaylist:Morning Mix'])
+    expect(requested.some(u => u.includes('/playlists/7/items/55'))).toBe(true)
+    expect(settings.playlistsLeftOut[song]).toEqual(['Morning Mix'])
+    const { planPlaylist } = await import('../src/playlist')
+    const plan = await planPlaylist(app as never, settings, 'Morning Mix', [app.vault.getAbstractFileByPath(song) as never])
+    expect(plan.songs).toEqual([])
+    expect(plan.leftOut[0].reason).toBe('you took Morning Mix out of its Playlist property')
+    // Typed back in: it goes in again.
+    frontmatter.get(song)!.Playlist = ['Road trip', 'Morning Mix']
+    const again = await planPlaylist(app as never, settings, 'Morning Mix', [app.vault.getAbstractFileByPath(song) as never])
+    expect(again.leftOut.map(l => l.reason)).not.toContain('you took Morning Mix out of its Playlist property')
   })
 
   it('fills a song\'s lyrics from its music file\'s lyrics tag, exactly as written', async () => {

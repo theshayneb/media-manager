@@ -205,6 +205,10 @@ export interface PlexNotesSettings {
   keptLinks: Record<string, string>
   /** Properties never to change in a note, by note path (kept current on renames): "Never for this note" in a pop-up. */
   lockedProperties: Record<string, string[]>
+  /** Songs' Plex playlist names last seen in their notes' Playlist property, by note path (see song-playlists.ts). */
+  playlistsSeen: Record<string, string[]>
+  /** Playlists you took a song out of by taking the name out of its Playlist property, by note path: out for good. */
+  playlistsLeftOut: Record<string, string[]>
   /** Durations you chose to keep when a sync offered the source's, by "rating key|property": not offered again while unchanged. */
   keptValues: Record<string, string>
   /** Notes that match nothing but are fine as they are ("Always ignore"): not pointed out again. */
@@ -338,6 +342,8 @@ export function defaultSettings(): PlexNotesSettings {
     merged: {},
     keptLinks: {},
     lockedProperties: {},
+    playlistsSeen: {},
+    playlistsLeftOut: {},
     keptValues: {},
     unmatchedIgnored: [],
     notInterested: [],
@@ -478,6 +484,12 @@ export function loadSettings(data: unknown): PlexNotesSettings {
   settings.ignored = { ...saved.ignored }
   settings.merged = { ...saved.merged }
   settings.keptLinks = { ...saved.keptLinks }
+  for (const key of ['playlistsSeen', 'playlistsLeftOut'] as const) {
+    const map = saved[key]
+    if (map && typeof map === 'object') {
+      settings[key] = Object.fromEntries(Object.entries(map).filter(([, names]) => Array.isArray(names)).map(([path, names]) => [path, names.filter(n => typeof n === 'string')]))
+    }
+  }
   if (saved.lockedProperties && typeof saved.lockedProperties === 'object') {
     settings.lockedProperties = Object.fromEntries(Object.entries(saved.lockedProperties)
       .filter((e): e is [string, string[]] => Array.isArray(e[1]))

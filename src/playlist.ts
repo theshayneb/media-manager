@@ -2,7 +2,8 @@ import type { App, TFile } from 'obsidian'
 import { plexReady, type PlexNotesSettings } from './config'
 import { normalizeTitle, ratingKeyFromLink, withoutFeatured, type PlexItem } from './notes'
 import { PlexClient } from './plex'
-import { linkPropertyNames } from './properties'
+import { linkPropertyNames, listOf } from './properties'
+import { keptOut } from './song-playlists'
 import { revisitPicks, revisitSeeds } from './revisit'
 
 /** A song going into a playlist: its note and the Plex track it's tied to. */
@@ -69,8 +70,16 @@ export async function planPlaylist(app: App, settings: PlexNotesSettings, name: 
   const plex = new PlexClient(settings.serverUrl, settings.token)
   const leftOut: PlaylistPlan['leftOut'] = []
   const wanted: { path: string, ratingKey: string }[] = []
+  // The property songs name their playlists in ("Playlist", any case).
+  const wantedProperty = (settings.collectionsProperty.trim() || 'Playlist').toLowerCase()
   for (const file of files) {
     const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter ?? {}
+    const property = Object.keys(frontmatter).find(k => k.toLowerCase() === wantedProperty)
+    // You took this playlist's name out of the song's Playlist property: it stays out, whatever the Base's filter says.
+    if (keptOut(name, property ? listOf(frontmatter[property]) : [], settings.playlistsSeen[file.path], settings.playlistsLeftOut[file.path])) {
+      leftOut.push({ path: file.path, reason: `you took ${name} out of its ${property ?? 'Playlist'} property` })
+      continue
+    }
     const key = songKeyOf(frontmatter, file.path, settings)
     if (!key) leftOut.push({ path: file.path, reason: 'no Plex link' })
     else wanted.push({ path: file.path, ratingKey: key })
