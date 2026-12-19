@@ -33,3 +33,8 @@ export function matchNotes<T extends { basename: string }>(notes: T[], query: st
   const byName = (a: T, b: T) => a.basename.length - b.basename.length || a.basename.localeCompare(b.basename)
   return [...starts.sort(byName), ...contains.sort(byName)].slice(0, limit)
 }
+
+/** Items typed into a list's box, split at commas outside [[links]] ("[[Hello, Goodbye]]" stays whole). */
+export function splitItems(text: string): string[] {
+  return text.split(/,(?![^[]*\]\])/).map(p => p.trim()).filter(Boolean)
+}

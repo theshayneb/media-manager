@@ -1111,7 +1111,7 @@ export default class PlexMediaNotesPlugin extends Plugin {
   async addNew(item: PlexItem, libraryKey: string, why?: string): Promise<void> {
     try {
       const sync = this.newSync()
-      const { created, existing } = await sync.addNew(item, libraryKey)
+      const { created, existing } = await sync.addNew(item, libraryKey, why)
       const path = created ?? existing
       if (existing) new Notice(`It already has a note: ${existing}`)
       if (!path) return

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { matchNotes, openLink, putLink } from '../src/link-text'
+import { matchNotes, openLink, putLink, splitItems } from '../src/link-text'
 
 describe('typing a link', () => {
   it('finds the open [[ before the cursor', () => {
@@ -14,5 +14,12 @@ describe('typing a link', () => {
   it('lists notes starting with what is typed first', () => {
     const notes = [{ basename: 'Grandmom' }, { basename: 'Mom' }, { basename: 'Mom and Dad' }, { basename: 'Dad' }]
     expect(matchNotes(notes, 'mom').map(n => n.basename)).toEqual(['Mom', 'Mom and Dad', 'Grandmom'])
+  })
+})
+
+describe('items typed into a list box', () => {
+  it('splits at commas, never inside a [[link]]', () => {
+    expect(splitItems('[[Hello, Goodbye]], [[Mom]] , plain')).toEqual(['[[Hello, Goodbye]]', '[[Mom]]', 'plain'])
+    expect(splitItems(' , ')).toEqual([])
   })
 })

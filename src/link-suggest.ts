@@ -7,7 +7,8 @@ import { matchNotes, openLink, putLink } from './link-text'
  */
 export class LinkSuggest extends AbstractInputSuggest<TFile> {
   // "pmn" prefix: avoid clashing with undocumented members of Obsidian's own class.
-  constructor(app: App, private readonly pmnInput: HTMLInputElement) {
+  /** `pmnPicked`: called after a note is put in (a list's add box adds it straight away). */
+  constructor(app: App, private readonly pmnInput: HTMLInputElement, private readonly pmnPicked?: () => void) {
     super(app, pmnInput)
     this.limit = 20
   }
@@ -31,6 +32,7 @@ export class LinkSuggest extends AbstractInputSuggest<TFile> {
     input.setSelectionRange(caret, caret)
     input.dispatchEvent(new Event('input'))
     this.close()
+    this.pmnPicked?.()
   }
 }
 

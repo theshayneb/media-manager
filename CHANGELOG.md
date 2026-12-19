@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.0.229] - 2026-12-19
+
+- The Why box shows only once in create pop-ups: when the library already has a Why property, the extra box isn't added. A reason typed in "Add something new" now shows in that Why row.
+- Typing [[ in the Why box, and in Related and other link list boxes of sync, check and create pop-ups, suggests your notes and puts in the link.
+
 ## [0.0.228] - 2026-12-13
 
 - Songs' Plex playlists in their notes: every full sync adds the name of each (not smart) Plex music playlist a song is in to its note's Playlist property (offered in the pop-up, only ever adding).

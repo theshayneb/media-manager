@@ -1330,7 +1330,9 @@ export class PlexSync {
         const preview = this.previewNote(item, lib, kind)
         // Why you want it, as "Add something new" asks: optional, written only when you type a reason.
         const whyName = this.settings.whyProperty || 'Why'
-        const lines: ApprovalLine[] = [...preview.lines, { key: 'why', label: whyName, value: '', edit: 'text', source: 'You (optional: why you want it)' }]
+        // A library with a Why property of its own already shows it: asked once, not twice.
+        const hasWhy = preview.lines.some(l => l.label.trim().toLowerCase() === whyName.trim().toLowerCase())
+        const lines: ApprovalLine[] = hasWhy ? preview.lines : [...preview.lines, { key: 'why', label: whyName, value: '', edit: 'text', source: 'You (optional: why you want it)' }]
         const approval = await this.ask({ action: 'create', path: preview.path, lines, position, total: toCreate.length }, result, item, lib)
         if (!approval) continue
         if (approval.mergeWith) {
@@ -2321,7 +2323,7 @@ export class PlexSync {
    * Adds one item found with "Add something new" to a library: asks first (as for a sync) and
    * makes the note, unless a note already matches it (then that note's path is returned).
    */
-  async addNew(found: PlexItem, libKey: string): Promise<{ created?: string, existing?: string }> {
+  async addNew(found: PlexItem, libKey: string, why?: string): Promise<{ created?: string, existing?: string }> {
     const chosen = this.settings.libraries[libKey] as LibrarySetting | undefined
     if (!chosen || chosen.target === 'skip') throw new Error('Choose a library to add it to')
     const lib = chosen as ActiveLibrary
@@ -2346,7 +2348,12 @@ export class PlexSync {
     this.running = result
     const kind = lib.target
     const preview = this.previewNote(item, lib, kind)
-    const approval = await this.ask({ action: 'create', path: preview.path, lines: preview.lines, position: 1, total: 1 }, result, item, lib)
+    // The reason typed in "Add something new", shown in the library's own (empty) Why row; it's written after.
+    const whyName = (this.settings.whyProperty || 'Why').trim().toLowerCase()
+    const lines = why?.trim()
+      ? preview.lines.map(l => l.label.trim().toLowerCase() === whyName && !l.value ? { ...l, value: why.trim() } : l)
+      : preview.lines
+    const approval = await this.ask({ action: 'create', path: preview.path, lines, position: 1, total: 1 }, result, item, lib)
     if (!approval) {
       await this.finish(result)
       return {}

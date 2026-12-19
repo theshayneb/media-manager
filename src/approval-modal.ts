@@ -1,6 +1,7 @@
 import { App, FuzzySuggestModal, Menu, Modal, Setting, TFile, setIcon } from 'obsidian'
 import { renderCheckInSteps } from './check-in-steps'
-import { LinkSuggest } from './link-suggest'
+import { LinkSuggest, typingLink } from './link-suggest'
+import { splitItems } from './link-text'
 import { matchValues, PropertyValueSuggest, vaultPropertyValues, type VaultValues } from './property-suggest'
 import type { CoverChoice } from './steamgriddb'
 
@@ -725,7 +726,7 @@ export class ApprovalModal extends Modal {
       // Your reason for wanting it: a line of text, where "[[" looks for a note to link.
       const input = td.createEl('input', { type: 'text', cls: 'pmn-approval-input' })
       input.value = original
-      input.placeholder = 'Optional'
+      input.placeholder = 'Optional; type [[ to link a note'
       new LinkSuggest(this.app, input)
       field = input
     } else field = this.pmnTextField(td, line.label, original, edit, Boolean(choices?.length) || key === 'file')
@@ -778,6 +779,12 @@ export class ApprovalModal extends Modal {
         commit()
       }, () => list)
       : null
+    // A property that holds links (Related, say): "[[" lists notes to pick, added as soon as one is picked.
+    const linking = property ? this.pmnHoldsLinks(property) : false
+    if (linking) {
+      add.placeholder = 'Add… (type [[ to link a note)'
+      new LinkSuggest(this.app, add, () => commit())
+    }
     const changed = () => {
       if (list.length === original.length && list.every((v, i) => v === original[i])) delete this.pmnEdits[key]
       else this.pmnEdits[key] = [...list]
@@ -800,7 +807,8 @@ export class ApprovalModal extends Modal {
       })
     }
     const commit = () => {
-      const parts = add.value.split(',').map(p => p.trim()).filter(p => p && !list.includes(p))
+      // Commas inside a [[link]] stay in it.
+      const parts = splitItems(add.value).filter(p => !list.includes(p))
       if (!parts.length) return
       list = [...list, ...parts]
       add.value = ''
@@ -810,14 +818,27 @@ export class ApprovalModal extends Modal {
     add.addEventListener('keydown', evt => {
       // With suggestions showing, Enter picks the highlighted one instead.
       if (evt.key === 'Enter' && suggest?.pmnShowing && matchValues(values, add.value, list).length) return
+      // While a [[link]] is being typed, Enter picks a note and a comma is part of the name.
+      if (linking && typingLink(add)) return
       if (evt.key === 'Enter' || evt.key === ',') {
         evt.preventDefault()
         commit()
       }
     })
-    add.addEventListener('blur', commit)
+    add.addEventListener('blur', () => {
+      // Clicking a suggested note blurs the box first: the pick adds it.
+      if (!(linking && typingLink(add))) commit()
+    })
     render()
     return add
+  }
+
+  /** Whether a property takes note links: Why or Related, or one whose values in the vault have links. */
+  private pmnHoldsLinks(property: string): boolean {
+    const name = property.trim().toLowerCase()
+    if (name === 'why' || name === 'related') return true
+    this.pmnVaultValues ??= vaultPropertyValues(this.app)
+    return (this.pmnVaultValues.get(name) ?? []).some(v => v.includes('[['))
   }
 
   /** The vault's values for a property, most used first (none for links, images and such). */
@@ -834,6 +855,14 @@ export class ApprovalModal extends Modal {
   private pmnTextField(td: HTMLElement, property: string, original: string, edit: EditKind, plain: boolean): HTMLTextAreaElement | HTMLInputElement {
     const values = plain || edit === 'number' ? [] : this.pmnValuesOf(property)
     const short = (text: string) => text.length <= 80 && !text.includes('\n')
+    // Text that may link notes (Why, say): one line, where "[[" lists notes to pick.
+    if (!plain && edit !== 'number' && !original.includes('\n') && this.pmnHoldsLinks(property)) {
+      const field = td.createEl('input', { type: 'text', cls: 'pmn-approval-input' })
+      field.value = original
+      field.placeholder = 'Empty; type [[ to link a note'
+      new LinkSuggest(this.app, field)
+      return field
+    }
     if (values.length && short(original) && values.every(short)) {
       const field = td.createEl('input', { type: 'text', cls: 'pmn-approval-input' })
       field.value = original
