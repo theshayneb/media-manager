@@ -634,6 +634,23 @@ describe('PlexSync', () => {
     expect(binaries).toEqual([])
   })
 
+  it('locks a property locked on the note answered "all the rest" on the rest too', async () => {
+    const { app, frontmatter } = makeApp({ 'Media/Movies/Heat.md': {}, 'Media/Movies/Arrival (2016).md': {} })
+    const settings = settingsWith()
+    settings.libraries = { 1: newLibrary('Movies', 'movie', 'movie') }
+    const approve = vi.fn((r: ApprovalRequest) => Promise.resolve<Decision>(r.action === 'change'
+      ? { choice: 'all', excluded: ['add:Link'], edits: { 'add:Link': 'mine' }, locked: ['Link'] }
+      : { choice: 'skip', excluded: [] }))
+    await new PlexSync(app as never, settings, () => Promise.resolve(), approve).run(() => {})
+    const changes = approve.mock.calls.filter(c => c[0].action === 'change')
+    expect(changes).toHaveLength(1)
+    expect(changes[0][0].path).toBe('Media/Movies/Heat.md')
+    expect(settings.lockedProperties['Media/Movies/Heat.md']).toEqual(['Link'])
+    expect(settings.lockedProperties['Media/Movies/Arrival (2016).md']).toEqual(['Link'])
+    expect(frontmatter.get('Media/Movies/Heat.md')?.Link).toBeUndefined()
+    expect(frontmatter.get('Media/Movies/Arrival (2016).md')?.Link).toBeUndefined()
+  })
+
   it('saves what was edited in the pop-up', async () => {
     responses.set('/library/metadata/2', { MediaContainer: { Metadata: [{
       ...movies[1], summary: 'Cops and robbers.', Genre: [{ tag: 'Crime' }, { tag: 'Drama' }],

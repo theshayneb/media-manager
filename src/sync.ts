@@ -617,6 +617,13 @@ export class PlexSync {
     // "All the rest" leaves out what was unticked then, and anything that would start unticked here
     // (a link, status, rating or image of your own): those are never changed without being seen.
     if (remembered) {
+      // A property locked on the note answered is locked on this one too ("never for this note").
+      const lockHere = [...new Set(request.lines.filter(l => remembered.locks.has(l.label)).map(l => l.label))]
+      if (lockHere.length) {
+        this.settings.lockedProperties[request.path] = [...new Set([...this.settings.lockedProperties[request.path] ?? [], ...lockHere])]
+        await this.saveSettings()
+        locked.push(...request.lines.filter(l => lockHere.includes(l.label)).map(l => l.key))
+      }
       const out = new Set([...excludedByChoice(request.lines, remembered), ...locked, ...request.lines.filter(l => l.unticked).map(l => l.key)])
       if (!mustAskAgain(request.lines, out, remembered)) return { excluded: out, edits: {} }
       // A property you changed only partly on the note answered: this one is shown, with the rest as answered there.
@@ -633,13 +640,18 @@ export class PlexSync {
       await this.saveSettings()
     }
     const lockedKeys = new Set(newlyLocked.map(l => l.key))
-    // "All the rest" repeats the unticked lines (not ones locked for this note alone), not this note's edits.
-    const unticked = new Set(excluded.filter(key => !lockedKeys.has(key)))
-    const skipped = new Set([...excluded, ...locked])
+    // "All the rest" repeats the unticked lines, and a property locked here is left alone in the rest
+    // too (as turned down there, not locked for those notes), not this note's edits.
+    const unticked = new Set([...excluded, ...lockedKeys])
+    const skipped = new Set([...excluded, ...locked, ...lockedKeys])
+    // Nothing locked is written, edited or not.
+    if (edits) for (const key of lockedKeys) delete edits[key]
     // Only your own changes count as a partly changed property (a list as shown isn't one).
     const changedByYou = Object.fromEntries(Object.entries(edits ?? {}).filter(([key]) => !asOffered?.includes(key)))
-    if (choice === 'all') this.approvedAll[request.action] = rememberChoice(request.lines, unticked, changedByYou)
-    if (choice === 'group' && request.groupKey) this.approvedGroups.set(request.groupKey, rememberChoice(request.lines, unticked, changedByYou))
+    // Locks carry over as locks: whatever you did to this note, the rest get.
+    const lockLabels = request.action === 'change' ? newlyLocked.map(l => l.label) : []
+    if (choice === 'all') this.approvedAll[request.action] = rememberChoice(request.lines, unticked, changedByYou, lockLabels)
+    if (choice === 'group' && request.groupKey) this.approvedGroups.set(request.groupKey, rememberChoice(request.lines, unticked, changedByYou, lockLabels))
     if (choice === 'stop') result.stopped = true
     if (choice === 'apply' || choice === 'all' || choice === 'group') {
       try {

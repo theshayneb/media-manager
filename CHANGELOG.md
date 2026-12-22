@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.0.230] - 2026-12-22
+
+- "Apply to all the rest" and "Apply to the rest of this group" now carry your locks over: a property you lock ("never for this note") on the note you answer is locked, and left unchanged, on every note those buttons cover too. Before, it was locked on that one note only and the rest were changed.
+
 ## [0.0.229] - 2026-12-19
 
 - The Why box shows only once in create pop-ups: when the library already has a Why property, the extra box isn't added. A reason typed in "Add something new" now shows in that Why row.
