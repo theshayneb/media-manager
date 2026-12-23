@@ -3,16 +3,16 @@ import { excludedByChoice, mustAskAgain, rememberChoice } from '../src/approval-
 
 describe('choices carried to the rest of a group', () => {
   it('keeps a property turned down even when its line has another kind of key', () => {
-    const first = [{ key: 'update:Progress', label: 'Progress' }, { key: 'fix:Genre', label: 'Genre' }]
+    const first = [{ key: 'update:Progress', label: 'Playtime' }, { key: 'fix:Genre', label: 'Genre' }]
     const remembered = rememberChoice(first, new Set(['update:Progress']))
-    const later = [{ key: 'count:plex:Progress', label: 'Progress' }, { key: 'count:lastfm:Progress', label: 'Progress' }, { key: 'add:Genre', label: 'Genre' }]
-    expect(excludedByChoice(later, remembered)).toEqual(['count:plex:Progress', 'count:lastfm:Progress'])
+    const later = [{ key: 'count:steam:Playtime', label: 'Playtime' }, { key: 'count:steamapp:Playtime', label: 'Playtime' }, { key: 'add:Genre', label: 'Genre' }]
+    expect(excludedByChoice(later, remembered)).toEqual(['count:steam:Playtime', 'count:steamapp:Playtime'])
   })
   it('a choice between sources is carried by key, not as turning the property down', () => {
-    const first = [{ key: 'count:plex:Progress', label: 'Progress' }, { key: 'count:lastfm:Progress', label: 'Progress' }]
-    const remembered = rememberChoice(first, new Set(['count:lastfm:Progress']))
+    const first = [{ key: 'count:steam:Playtime', label: 'Playtime' }, { key: 'count:steamapp:Playtime', label: 'Playtime' }]
+    const remembered = rememberChoice(first, new Set(['count:steamapp:Playtime']))
     expect(remembered.labels.size).toBe(0)
-    expect(excludedByChoice(first, remembered)).toEqual(['count:lastfm:Progress'])
+    expect(excludedByChoice(first, remembered)).toEqual(['count:steamapp:Playtime'])
   })
   it('nothing unticked carries nothing', () => {
     const lines = [{ key: 'fix:Genre', label: 'Genre' }]

@@ -3,7 +3,6 @@ import type PlexMediaNotesPlugin from './main'
 import { cleanOmdbKey } from './discover-data'
 import { testGoogleBooks, testOmdbKey } from './discover'
 import { steamGridCovers } from './steamgriddb'
-import { testLastfmKey } from './lastfm'
 import { wordList } from './reactions'
 import {
   DEFAULT_FILE_NAMES,
@@ -16,7 +15,7 @@ import {
   STEAM_LIBRARY,
   type LibrarySetting,
 } from './config'
-import { compareTitles, OTHER_CHARS, ratingKeyFromLink, renderFileName, REPLACEABLE_CHARS, type LibraryTarget, type MatchBy, type PlexItem } from './notes'
+import { OTHER_CHARS, ratingKeyFromLink, renderFileName, REPLACEABLE_CHARS, type LibraryTarget, type MatchBy, type PlexItem } from './notes'
 import { PlexClient } from './plex'
 import { SteamClient } from './steam'
 import { readSteamCollections } from './steam-local'
@@ -841,7 +840,7 @@ export class PlexNotesSettingTab extends PluginSettingTab {
     new Setting(containerEl).setName('Other sources').setHeading()
     containerEl.createEl('p', {
       cls: 'setting-item-description',
-      text: '"Add a movie, show, game or book" searches OMDb (movies and shows), Steam and HowLongToBeat (games) and Open Library (books, with summaries and dates from Google Books). Checks use them too. Last.fm is only used by the recommendations page.',
+      text: '"Add a movie, show, game or book" searches OMDb (movies and shows), Steam and HowLongToBeat (games) and Open Library (books, with summaries and dates from Google Books). Checks use them too.',
     })
     new Setting(containerEl)
       .setName('OMDb API key')
@@ -872,31 +871,6 @@ export class PlexNotesSettingTab extends PluginSettingTab {
         new Notice(await testGoogleBooks(settings.googleBooksKey ?? ''), 10_000)
         button.setDisabled(false)
       }))
-    new Setting(containerEl)
-      .setName('Last.fm API key')
-      .setDesc('Optional. The recommendations page asks Last.fm for songs like your ⭐⭐⭐⭐ and 🩷 ones, and lists those you don\'t have, by any artist. Get a free key by creating an API account at last.fm/api.')
-      .addText(text => text
-        .setPlaceholder('Optional')
-        .setValue(settings.lastfmKey ?? '')
-        .onChange(async value => {
-          settings.lastfmKey = value.trim()
-          await this.save()
-        }))
-      .addButton(button => button.setButtonText('Test').onClick(async () => {
-        button.setDisabled(true)
-        new Notice(await testLastfmKey(settings.lastfmKey ?? ''), 10_000)
-        button.setDisabled(false)
-      }))
-    new Setting(containerEl)
-      .setName('Last.fm username')
-      .setDesc('Optional, with the key. A song\'s play count on Last.fm is offered beside Plex\'s in syncs and checks whenever the two differ, for you to choose which goes in the note.')
-      .addText(text => text
-        .setPlaceholder('Optional')
-        .setValue(settings.lastfmUser ?? '')
-        .onChange(async value => {
-          settings.lastfmUser = value.trim()
-          await this.save()
-        }))
     new Setting(containerEl)
       .setName('ListenBrainz username')
       .setDesc('Optional. The media dashboard\'s recommendations then show the songs ListenBrainz recommends for you (from listeners with taste like yours) that you don\'t have. No key is needed.')
@@ -1040,25 +1014,7 @@ export class PlexNotesSettingTab extends PluginSettingTab {
             }))
       }
     }
-    const lastfm = settings.notInterested.filter(id => id.startsWith('lastfm:'))
-    if (lastfm.length) {
-      this.kindHeading(containerEl, 'Last.fm', lastfm.length)
-      const label = (id: string) => id.replace(/^lastfm:(track|artist):/, '')
-      for (const id of [...lastfm].sort((a, b) => compareTitles(label(a), label(b)))) {
-        new Setting(containerEl)
-          .setClass('pmn-ignored-item')
-          .setName(label(id))
-          .setDesc(id.startsWith('lastfm:artist:') ? 'Artist' : 'Song')
-          .addButton(button => button
-            .setButtonText('Forget')
-            .onClick(async () => {
-              settings.notInterested = settings.notInterested.filter(n => n !== id)
-              await this.save()
-              this.refresh()
-            }))
-      }
-    }
-    const items = settings.notInterested.length - paths.length - lastfm.length
+    const items = settings.notInterested.length - paths.length
     if (items) {
       new Setting(containerEl)
         .setName(`${items} item${items === 1 ? '' : 's'} without a note`)

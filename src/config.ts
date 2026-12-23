@@ -152,10 +152,6 @@ export interface PlexNotesSettings {
   relatedAnswered: Record<string, number>
   /** When each setting and remembered entry was last changed or removed, for merging copies from other devices (`settings-merge.ts`). */
   syncStamps: SyncStamps
-  /** Last.fm API key, for music suggestions from outside your library on the recommendations page. */
-  lastfmKey: string
-  /** Your Last.fm username: songs' play counts there are offered beside Plex's. */
-  lastfmUser: string
   /** Suggested songs you opened on Spotify (their ids), not suggested again. */
   listenedTo: string[]
   /** Your ListenBrainz username: the songs it recommends for you, on the dashboard. */
@@ -168,8 +164,6 @@ export interface PlexNotesSettings {
   collectionsProperty: string
   /** Automatic Plex collections, "Name: tag" a line: every movie or show note with the tag. */
   collectionRules: string
-  /** Last.fm play counts turned down, by `<rating key>|<property>`: Last.fm's lead over Plex then; not offered again until it grows. */
-  lastfmGaps: Record<string, number>
   /** Collection changes you turned down after a sync (`planSignature`), not offered again while the same. */
   collectionsDeclined: string[]
   /** When the automatic collections were last sent to Plex (ms since 1970). */
@@ -290,8 +284,6 @@ export function defaultSettings(): PlexNotesSettings {
     steam: { apiKey: '', account: '', includeFreeGames: true, gridKey: '', folder: '' },
     omdbKey: '',
     googleBooksKey: '',
-    lastfmKey: '',
-    lastfmUser: '',
     listenbrainzUser: '',
     listenedTo: [],
     revisitWeekly: true,
@@ -300,7 +292,6 @@ export function defaultSettings(): PlexNotesSettings {
     collectionRules: DEFAULT_COLLECTION_RULES,
     lastAutoCollections: 0,
     collectionsDeclined: [],
-    lastfmGaps: {},
     dailyEpisodes: false,
     dailyAnchor: '[!writing] Journaling',
     dailyQuote: '> >',
@@ -476,7 +467,7 @@ type SavedLibrary = Partial<LibrarySetting> & { title?: string, type?: string, t
 export function loadSettings(data: unknown): PlexNotesSettings {
   const saved = (data ?? {}) as Partial<PlexNotesSettings> & LegacySettings & { libraries?: Record<string, SavedLibrary> }
   const settings = defaultSettings()
-  for (const key of ['serverUrl', 'token', 'imagesSubfolder', 'renameExistingNotes', 'askBeforeChanges', 'omdbKey', 'googleBooksKey', 'lastfmKey', 'lastfmUser', 'listenbrainzUser', 'revisitWeekly', 'lastRevisit', 'collectionsProperty', 'collectionRules', 'lastAutoCollections', 'dailyEpisodes', 'dailyAnchor', 'dailyQuote', 'dailyRelated', 'relatedBooks', 'readingActivity', 'activitiesProperty', 'reactionsProperty', 'feelingsProperty', 'themesProperty', 'reactionInbox', 'reactToEpisodes', 'whyProperty', 'bedtimeFrom', 'bedtimeTo', 'dailyFolder', 'dailyFormat', 'dailyEpisodesSince',
+  for (const key of ['serverUrl', 'token', 'imagesSubfolder', 'renameExistingNotes', 'askBeforeChanges', 'omdbKey', 'googleBooksKey', 'listenbrainzUser', 'revisitWeekly', 'lastRevisit', 'collectionsProperty', 'collectionRules', 'lastAutoCollections', 'dailyEpisodes', 'dailyAnchor', 'dailyQuote', 'dailyRelated', 'relatedBooks', 'readingActivity', 'activitiesProperty', 'reactionsProperty', 'feelingsProperty', 'themesProperty', 'reactionInbox', 'reactToEpisodes', 'whyProperty', 'bedtimeFrom', 'bedtimeTo', 'dailyFolder', 'dailyFormat', 'dailyEpisodesSince',
     'updatePlayCounts', 'updateRatings', 'updateStatus', 'sendRatings', 'allRatingsInStars', 'tickDifferences', 'playCountHours', 'lastPlayCountUpdate', 'checkInAt', 'checkInSwarm', 'lastCheckIn'] as const) {
     if (saved[key] !== undefined) (settings as unknown as Record<string, unknown>)[key] = saved[key]
   }
@@ -505,7 +496,6 @@ export function loadSettings(data: unknown): PlexNotesSettings {
   if (Array.isArray(saved.reviewSkipped)) settings.reviewSkipped = saved.reviewSkipped.map(String)
   if (Array.isArray(saved.notRewatches)) settings.notRewatches = saved.notRewatches.map(String)
   if (Array.isArray(saved.listenedTo)) settings.listenedTo = saved.listenedTo.map(String)
-  if (saved.lastfmGaps && typeof saved.lastfmGaps === 'object') settings.lastfmGaps = Object.fromEntries(Object.entries(saved.lastfmGaps as Record<string, unknown>).filter(([, v]) => typeof v === 'number').map(([k, v]) => [k, v as number]))
   if (Array.isArray(saved.collectionsDeclined)) settings.collectionsDeclined = saved.collectionsDeclined.map(String)
   if (saved.gameFinishSeen && typeof saved.gameFinishSeen === 'object') {
     settings.gameFinishSeen = Object.fromEntries(Object.entries(saved.gameFinishSeen as Record<string, unknown>)
@@ -681,6 +671,11 @@ export function loadSettings(data: unknown): PlexNotesSettings {
     // Square brackets have their own replacements now: round brackets.
     settings.fileNameReplacements['['] ??= '('
     settings.fileNameReplacements[']'] ??= ')'
+  })
+  migrateOnce(settings, saved, 'no-lastfm', () => {
+    // Last.fm stopped giving out API keys, so everything that used it was taken out (0.0.236).
+    settings.notInterested = settings.notInterested.filter(id => !id.startsWith('lastfm:'))
+    settings.listenedTo = settings.listenedTo.filter(id => !id.startsWith('lastfm:'))
   })
   migrateOnce(settings, saved, 'song-notes-from-files', () => {
     // Asked for: a song's Notes takes in its music file's "Obsidian Notes" (Music Manager's).

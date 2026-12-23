@@ -4,7 +4,7 @@
 // Lines are remembered by key, and also by property: a property you turned down on that note
 // (every line about it unticked) stays turned down on the rest, even where its line has another
 // kind of key there (Genre is `add:Genre` in a note without one and `fix:Genre` in a note with
-// another; a song's Progress is `update:Progress` or `count:plex:` / `count:lastfm:Progress`).
+// another; a song's Progress is `update:Progress` or `count:steam:` / `count:steamapp:Playtime`).
 // A property you changed only partly there (a value edited, some of the offered genres or tags
 // taken away) can't be repeated on notes whose values differ, so those notes are shown again.
 

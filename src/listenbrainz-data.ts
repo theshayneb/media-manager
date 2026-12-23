@@ -1,7 +1,7 @@
 // ListenBrainz's recommendations for you, turned into music suggestions. No Obsidian imports, so
 // it can be unit tested; the requests are in listenbrainz.ts.
 import { compareTitles } from './notes'
-import { songKey } from './lastfm-data'
+import { songKey } from './song-key'
 
 /** One recommended recording: its MusicBrainz id and ListenBrainz's score. */
 export interface Recommended { mbid: string, score: number }

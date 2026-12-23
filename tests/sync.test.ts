@@ -61,7 +61,6 @@ vi.mock('obsidian', () => {
 // Steam's local files (desktop only) are read through this; each test says what it finds.
 vi.mock('../src/steam-local', () => ({ readSteamCollections: vi.fn(() => null), readLocalPlaytimes: vi.fn(() => null) }))
 // Music files' own tags (desktop only) are read through this; each test says what it finds.
-vi.mock('../src/lastfm', () => ({ userPlayCounts: vi.fn(() => Promise.resolve(null)), similarTracks: vi.fn(() => Promise.resolve([])), testLastfmKey: vi.fn() }))
 vi.mock('../src/music-files', () => ({ readFileTags: vi.fn(() => null), lyricsOf: (tags: { USLT?: string[] } | null) => tags?.USLT?.[0] ?? null, writeOwnTag: vi.fn(() => null) }))
 
 import type { ApprovalRequest, Choice, Decision, OwnerRequest } from '../src/approval-modal'
@@ -1548,106 +1547,6 @@ describe('PlexSync', () => {
     await new PlexSync(app as never, settings, () => Promise.resolve(), asked).run(() => {}, 'check', ['Lyrics'])
     expect(asked.mock.calls.filter(c => c[0].path === song)).toEqual([])
     vi.mocked(readFileTags).mockReturnValue(null)
-  })
-
-  it('offers a song\'s play count from Plex and from Last.fm to choose from when they differ', async () => {
-    const { userPlayCounts } = await import('../src/lastfm')
-    vi.mocked(userPlayCounts).mockResolvedValue(new Map([['radiohead|karmapolice', 40]]))
-    const song = 'Media/Music/Radiohead - Karma Police.md'
-    const { app, frontmatter } = makeApp({ [song]: { Link: 'http://plex:32400/library/metadata/100', Progress: 3 } })
-    const settings = settingsWith({ lastfmKey: 'k', lastfmUser: 'me' })
-    settings.libraries = { 3: newLibrary('Music', 'artist', 'music') }
-    responses.set('/library/sections/3/all', { MediaContainer: { Metadata: [{ ...tracks[0], viewCount: 12 }] } })
-    // Neither in the note: both offered, the higher ticked; ticking the other too picks it.
-    const approve = vi.fn((r: ApprovalRequest): Promise<Decision> => Promise.resolve({ choice: 'apply', excluded: r.lines.filter(l => l.unticked && l.key !== 'count:plex:Progress').map(l => l.key) }))
-    await new PlexSync(app as never, settings, () => Promise.resolve(), approve).run(() => {})
-    const lines = approve.mock.calls.find(c => c[0].path === song)![0].lines
-    expect(lines.filter(l => l.label === 'Progress')).toEqual([
-      { key: 'count:plex:Progress', label: 'Progress', current: '3', value: '12', edit: 'number', unticked: true, source: 'Plex', writesTo: 'This note' },
-      { key: 'count:lastfm:Progress', label: 'Progress', current: '3', value: '40', edit: 'number', unticked: false, source: 'Last.fm', writesTo: 'This note' },
-    ])
-    expect(frontmatter.get(song)!.Progress).toBe(12)
-    // Now the note has Plex's: only Last.fm's is offered; left unticked, it isn't offered again.
-    approve.mockClear()
-    const decline = vi.fn((r: ApprovalRequest): Promise<Decision> => Promise.resolve({ choice: 'apply', excluded: r.lines.filter(l => l.unticked).map(l => l.key) }))
-    await new PlexSync(app as never, settings, () => Promise.resolve(), decline).run(() => {}, 'check', ['Progress'])
-    expect(decline.mock.calls[0][0].lines.map(l => l.key)).toEqual(['count:lastfm:Progress'])
-    decline.mockClear()
-    await new PlexSync(app as never, settings, () => Promise.resolve(), decline).run(() => {}, 'check', ['Progress'])
-    expect(decline).not.toHaveBeenCalled()
-    // A Last.fm count chosen isn't lowered to Plex's by a background update.
-    frontmatter.get(song)!.Progress = 40
-    settings.askBeforeChanges = false
-    await new PlexSync(app as never, settings, () => Promise.resolve()).run(() => {}, 'playCounts')
-    expect(frontmatter.get(song)!.Progress).toBe(40)
-    // A note counting more than both: nothing offered, in a sync or a check.
-    frontmatter.get(song)!.Progress = 99
-    settings.askBeforeChanges = true
-    const asked = vi.fn((r: ApprovalRequest): Promise<Decision> => Promise.resolve({ choice: 'apply', excluded: r.lines.map(l => l.key) }))
-    await new PlexSync(app as never, settings, () => Promise.resolve(), asked).run(() => {})
-    await new PlexSync(app as never, settings, () => Promise.resolve(), asked).run(() => {}, 'check', ['Progress'])
-    expect(asked.mock.calls.flatMap(c => c[0].lines.map(l => l.label))).not.toContain('Progress')
-    expect(frontmatter.get(song)!.Progress).toBe(99)
-    vi.mocked(userPlayCounts).mockResolvedValue(null)
-  })
-
-  it('stops offering Last.fm\'s count for a song once turned down, while Plex\'s keeps updating', async () => {
-    const { userPlayCounts } = await import('../src/lastfm')
-    const song = 'Media/Music/Radiohead - Karma Police.md'
-    const { app, frontmatter } = makeApp({ [song]: { Link: 'http://plex:32400/library/metadata/100', Progress: 6 } })
-    const settings = settingsWith({ lastfmKey: 'k', lastfmUser: 'me' })
-    settings.libraries = { 3: newLibrary('Music', 'artist', 'music') }
-    const plexPlays = (n: number) => responses.set('/library/sections/3/all', { MediaContainer: { Metadata: [{ ...tracks[0], viewCount: n }] } })
-    plexPlays(6)
-    vi.mocked(userPlayCounts).mockResolvedValue(new Map([['radiohead|karmapolice', 47]]))
-    const asked: ApprovalRequest[] = []
-    const decline = vi.fn((r: ApprovalRequest): Promise<Decision> => {
-      asked.push(r)
-      return Promise.resolve({ choice: 'apply', excluded: r.lines.filter(l => l.unticked).map(l => l.key) })
-    })
-    await new PlexSync(app as never, settings, () => Promise.resolve(), decline).run(() => {}, 'check', ['Progress'])
-    expect(asked[0].lines.map(l => l.key)).toEqual(['count:lastfm:Progress'])
-    expect(settings.lastfmGaps).toEqual({ '100|Progress': 41 })
-    // Listened once more (scrobbled too): Plex's 7 is offered as usual, Last.fm's 48 isn't.
-    asked.length = 0
-    plexPlays(7)
-    vi.mocked(userPlayCounts).mockResolvedValue(new Map([['radiohead|karmapolice', 48]]))
-    await new PlexSync(app as never, settings, () => Promise.resolve(), decline).run(() => {}, 'check', ['Progress'])
-    expect(asked[0].lines.filter(l => l.label === 'Progress').map(l => [l.key, l.value])).toEqual([['fix:Progress', '7']])
-    // Last.fm gains plays Plex doesn't know about: offered again.
-    asked.length = 0
-    frontmatter.get(song)!.Progress = 7
-    vi.mocked(userPlayCounts).mockResolvedValue(new Map([['radiohead|karmapolice', 60]]))
-    await new PlexSync(app as never, settings, () => Promise.resolve(), decline).run(() => {}, 'check', ['Progress'])
-    expect(asked[0].lines.map(l => [l.key, l.value])).toEqual([['count:lastfm:Progress', '60']])
-    vi.mocked(userPlayCounts).mockResolvedValue(null)
-  })
-
-  it('offers the right, lower count to a song whose versions were counted together before, unticked', async () => {
-    const { userPlayCounts } = await import('../src/lastfm')
-    const { playCountsByKey } = await import('../src/lastfm-data')
-    vi.mocked(userPlayCounts).mockResolvedValue(playCountsByKey([
-      { artist: 'Mariah Carey', title: 'Fantasy', plays: 305 },
-      { artist: 'Mariah Carey', title: 'Fantasy (Remix)', plays: 40 },
-    ]))
-    const remix = 'Media/Music/Mariah Carey - Fantasy (Remix).md'
-    const song = 'Media/Music/Mariah Carey - Fantasy.md'
-    const { app } = makeApp({
-      [song]: { Link: 'http://plex:32400/library/metadata/200', Progress: 345 },
-      [remix]: { Link: 'http://plex:32400/library/metadata/201', Progress: 345 },
-    })
-    const settings = settingsWith({ lastfmKey: 'k', lastfmUser: 'me' })
-    settings.libraries = { 3: newLibrary('Music', 'artist', 'music') }
-    responses.set('/library/sections/3/all', { MediaContainer: { Metadata: [
-      { ratingKey: '200', type: 'track', title: 'Fantasy', grandparentTitle: 'Mariah Carey', viewCount: 20 },
-      { ratingKey: '201', type: 'track', title: 'Fantasy [Remix]', grandparentTitle: 'Mariah Carey', viewCount: 5 },
-    ] } })
-    const asked = vi.fn((r: ApprovalRequest): Promise<Decision> => Promise.resolve({ choice: 'apply', excluded: r.lines.map(l => l.key) }))
-    await new PlexSync(app as never, settings, () => Promise.resolve(), asked).run(() => {}, 'check', ['Progress'])
-    const offered = (path: string) => asked.mock.calls.find(c => c[0].path === path)?.[0].lines.filter(l => l.label === 'Progress').map(l => [l.key, l.value, l.unticked])
-    expect(offered(song)).toEqual([['count:lastfm:Progress', '305', true]])
-    expect(offered(remix)).toEqual([['count:lastfm:Progress', '40', true]])
-    vi.mocked(userPlayCounts).mockResolvedValue(null)
   })
 
   it('offers to write a song note\'s tempo to its music file, unticked, never its lyrics', async () => {

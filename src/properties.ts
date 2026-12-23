@@ -59,7 +59,7 @@ export const FIELD_SOURCES: Record<FieldSource, string> = {
   userRatingEmoji: 'Your rating, 💣 ⭐ 🩷 (Plex)',
   addedAt: 'Date added to Plex',
   lastViewedAt: 'Date last watched or played (Plex)',
-  viewCount: 'Play count (Plex; songs also Last.fm)',
+  viewCount: 'Play count (Plex)',
   seasons: 'Number of seasons (Plex)',
   episodes: 'Number of episodes (Plex)',
   imdbId: 'IMDb ID',
@@ -773,7 +773,7 @@ export function checkValue(source: FieldSource, current: unknown, value: unknown
   if (nearlySame(source, current, value)) return null
   // A longer playtime in the note than Steam's stays.
   if (source === 'playtime' && playtimeShrinks(current, value)) return null
-  // Nor does a song's play count (it may be Last.fm's, which counts plays elsewhere too).
+  // Nor does a song's play count (it may count plays Plex doesn't know about).
   if (source === 'viewCount' && kind === 'music' && playtimeShrinks(current, value)) return null
   // A date of yours is never made vaguer: the source's year alone (or the 1st of January standing
   // in for one, as with every Open Library book) doesn't replace a full date from that year.

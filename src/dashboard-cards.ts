@@ -2,7 +2,7 @@
 // notes (the `media-manager` code block, embed-cards.ts): each draws into an element and calls
 // `redraw` when something it shows changes.
 import { Notice, setIcon, TFile, type App } from 'obsidian'
-import { compared, daysWith, habitCounts, parseReaction, weeks, type DayLink, type DaysSpent, type HabitCounts, type Period, type PeriodSummary, type ReactionEvent, type WatchEvent } from './insights-data'
+import { compared, daysWith, habitCounts, monthsSoFar, parseReaction, weeks, type DayLink, type DaysSpent, type HabitCounts, type Period, type PeriodSummary, type ReactionEvent, type WatchEvent } from './insights-data'
 import type PlexMediaNotesPlugin from './main'
 import { compareTitles, type MediaKind } from './notes'
 import { noteEntries, pickEntries } from './recommend-data'
@@ -33,7 +33,8 @@ export class DashCards {
    * "This month" for one kind, as in Insights' columns: its count, then its list. `s` is the
    * period's summary; `days` your daily notes' links; `pathOf` a Plex item's note.
    */
-  monthCard(parent: HTMLElement, kind: InsightsKind, s: PeriodSummary, period: Period, days: DayLink[], pathOf: (key: string) => string | undefined): void {
+  monthCard(parent: HTMLElement, kind: InsightsKind, s: PeriodSummary, period: Period, days: DayLink[], pathOf: (key: string) => string | undefined): HTMLElement {
+    let metric: HTMLElement | undefined
     const embed: EmbedSpec = { card: 'this-month', kind }
     const dayName = (day: string) => {
       const [y, mo, d] = day.split('-').map(Number)
@@ -47,38 +48,39 @@ export class DashCards {
     const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
     if (kind === 'movie') {
       const viewings = s.movies.reduce((n, m) => n + m.times, 0)
-      this.metric(parent, 'Movies', String(s.movies.length), viewings > s.movies.length ? `${viewings} viewings` : undefined)
+      metric = this.metric(parent, 'Movies', String(s.movies.length), viewings > s.movies.length ? `${viewings} viewings` : undefined)
       // Newest first, by the last day each was watched.
       const latest = (d: string[]) => [...d].sort().pop() ?? ''
       const movies = [...s.movies].sort((a, b) => latest(b.days).localeCompare(latest(a.days)) || compareTitles(a.title, b.title))
       this.listCard(parent, 'Movies', movies.map(m => ({ title: m.title, path: pathOf(m.key), detail: m.days.map(dayName).join(', ') })), 'No movies then.', embed)
     } else if (kind === 'tv') {
-      this.metric(parent, 'TV shows', plural(s.episodes, 'episode'), plural(s.shows.length, 'show'))
+      metric = this.metric(parent, 'TV shows', plural(s.episodes, 'episode'), plural(s.shows.length, 'show'))
       this.listCard(parent, 'TV shows', s.shows.map(sh => ({ title: sh.title, path: pathOf(sh.key), detail: plural(sh.episodes, 'episode') })), 'No TV then.', embed)
     } else if (kind === 'book') {
       const books = withReacted(s.bookDays, s.books)
-      this.metric(parent, 'Books', String(books.length), `${plural(daysWith(days, period, 'book'), 'day')} of reading`)
+      metric = this.metric(parent, 'Books', String(books.length), `${plural(daysWith(days, period, 'book'), 'day')} of reading`)
       this.listCard(parent, 'Books', books, this.noDailyNotes || `No books linked in your daily notes' ${this.related()} property then.`, embed)
     } else if (kind === 'game') {
       const games = withReacted(s.gameDays, s.games)
-      this.metric(parent, 'Games', String(games.length), `${plural(daysWith(days, period, 'game'), 'day')} of playing`)
+      metric = this.metric(parent, 'Games', String(games.length), `${plural(daysWith(days, period, 'game'), 'day')} of playing`)
       this.listCard(parent, 'Games', games, this.noDailyNotes || `No games linked in your daily notes' ${this.related()} property then.`, embed)
     } else {
-      this.metric(parent, 'Songs', plural(s.songPlays, 'play'))
+      metric = this.metric(parent, 'Songs', plural(s.songPlays, 'play'))
       this.listCard(parent, 'Most played', [
         ...s.topArtists.map(([name, n]) => ({ title: name, detail: `${n} plays` })),
         ...s.topSongs.map(([name, n], i) => ({ title: name, detail: `×${n}`, divider: i === 0 && s.topArtists.length > 0 })),
       ], 'No songs then.', embed)
     }
+    return metric
   }
 
   /** Habits for one kind: this week's number against last week's, and the week before, last week and this week as bars. */
-  habitsCard(parent: HTMLElement, kind: InsightsKind, events: WatchEvent[], days: DayLink[], now = new Date()): HabitCounts[] {
+  habitsCard(parent: HTMLElement, kind: InsightsKind, events: WatchEvent[], days: DayLink[], now = new Date(), withNumber = true): HabitCounts[] {
     const { thisWeek, lastWeek, weekBefore } = weeks(now)
     const byWeek = [weekBefore, lastWeek, thisWeek].map(p => habitCounts(events, days, p))
     const [key, label, unit] = HABIT_KINDS[kind]
     const [, before, current] = byWeek.map(c => c[key])
-    this.metric(parent, label, String(current), `${unit}, ${compared(current, before)}`)
+    if (withNumber) this.metric(parent, label, String(current), `${unit}, ${compared(current, before)}`)
     const card = parent.createDiv('pmn-card')
     this.title(card, 'Week by week', { card: 'habits', kind })
     this.bars(card, byWeek.map((c, i) => ({ label: ['Week before', 'Last week', 'This week'][i], value: c[key] })), unit)
@@ -150,12 +152,34 @@ export class DashCards {
     })
   }
 
-  metric(parent: HTMLElement, label: string, value: string, sub?: string): void {
+  metric(parent: HTMLElement, label: string, value: string, sub?: string): HTMLElement {
     const metric = parent.createDiv('pmn-dash-metric')
     metric.createDiv({ cls: 'pmn-dash-metric-label', text: label })
     metric.createDiv({ cls: 'pmn-dash-metric-value', text: value })
     // Always a line under the number, so the cards in a row are the same height.
     metric.createDiv({ cls: 'pmn-dash-metric-sub', text: sub ?? '\u00a0' })
+    return metric
+  }
+
+  /** This week's number, under a count card (Insights and Habits in one tab). */
+  weekLine(metric: HTMLElement, kind: InsightsKind, events: WatchEvent[], days: DayLink[], now = new Date()): void {
+    const { thisWeek, lastWeek } = weeks(now)
+    const [key, , unit] = HABIT_KINDS[kind]
+    const [before, current] = [lastWeek, thisWeek].map(p => habitCounts(events, days, p)[key])
+    const line = metric.createDiv('pmn-dash-week')
+    line.createSpan({ cls: 'pmn-dash-metric-sub', text: 'This week' })
+    const right = line.createSpan()
+    right.createEl('strong', { text: String(current) })
+    right.createSpan({ cls: 'pmn-dash-metric-sub', text: ` ${unit}, ${compared(current, before)}` })
+  }
+
+  /** This year by month, one bar each. */
+  monthsCard(parent: HTMLElement, kind: InsightsKind, events: WatchEvent[], days: DayLink[], now = new Date()): void {
+    const [key, , unit] = HABIT_KINDS[kind]
+    const months = monthsSoFar(now)
+    const card = parent.createDiv('pmn-card')
+    card.createDiv({ cls: 'pmn-card-title', text: `${now.getFullYear()} by month` })
+    this.bars(card, months.map(p => ({ label: new Date(p.from * 1000).toLocaleDateString('en', { month: 'short' }), value: habitCounts(events, days, p)[key] })), unit)
   }
 
   /** Why the books and games lists are empty when no daily note was found at all ('' when some were). */

@@ -1,26 +1,26 @@
 import { ItemView, Notice, TFile, type WorkspaceLeaf } from 'obsidian'
-import { compared, habitCounts, monthPeriod, monthsSoFar, summarize, weekNumbers, weeks, yearPeriod, type Period, type PeriodSummary, type WatchEvent } from './insights-data'
+import { compared, monthPeriod, monthsSoFar, summarize, weekNumbers, weeks, yearPeriod, type Period, type WatchEvent } from './insights-data'
 import type { Finished } from './reactions'
 import type PlexMediaNotesPlugin from './main'
 import { artistsOf, type PlexItem } from './notes'
-import { similarTracks } from './lastfm'
-import { lastfmSuggestions, pickSeeds, seedWeight, songKey, type LastfmSuggestion, type Seed, type SimilarTrack } from './lastfm-data'
+import { songKey } from './song-key'
 import { recommendedSongs } from './listenbrainz'
 import { listenbrainzSuggestions, spotifySearch, type ListenBrainzSuggestion } from './listenbrainz-data'
 
-/** A song to try, from Last.fm or ListenBrainz. */
-type SongSuggestion = Pick<LastfmSuggestion, 'id' | 'title' | 'artist' | 'track'> & { because?: string[] }
+/** A song to try, from ListenBrainz. */
+type SongSuggestion = Pick<ListenBrainzSuggestion, 'id' | 'title' | 'artist' | 'track'>
 import { isLoved, isOpen, recommend, type RecEntry, type RecGroup, type Recommendation } from './recommend'
 import { itemEntry, noteEntries, withItem } from './recommend-data'
 import { errorMessage } from './settings'
 import { planRevisit } from './playlist'
 import { PlexSync } from './sync'
-import { DashCards, HABIT_KINDS, type InsightsKind } from './dashboard-cards'
+import { DashCards, type InsightsKind } from './dashboard-cards'
 
 export const RECOMMEND_VIEW = 'pmn-recommendations'
 
-type Tab = 'insights' | 'recommendations' | 'randomizer' | 'habits'
-const TABS: [Tab, string][] = [['insights', 'Insights'], ['habits', 'Habits'], ['recommendations', 'Recommendations'], ['randomizer', 'Randomizers']]
+type Tab = 'insights' | 'recommendations' | 'randomizer'
+// Habits is part of Insights since 0.0.236.
+const TABS: [Tab, string][] = [['insights', 'Insights'], ['recommendations', 'Recommendations'], ['randomizer', 'Randomizers']]
 
 const GROUP_TITLES: Record<RecGroup, string> = {
   video: 'Movies and TV',
@@ -44,13 +44,8 @@ export class RecommendView extends ItemView {
   private pmnMatched = new Map<string, RecEntry>()
   private pmnLooking = false
   private pmnLookupError: string | null = null
-  /** The Plex track behind each music entry (`note:<path>` or `item:<key>`), for asking Last.fm and knowing what you have. */
+  /** The Plex track behind each music entry (`note:<path>` or `item:<key>`), for knowing what you have. */
   private pmnTracks = new Map<string, PlexItem>()
-  /** Last.fm's suggestions, once asked (null: not yet). */
-  private pmnLastfm: LastfmSuggestion[] | null = null
-  /** How asking Last.fm is going, or why it failed (null: done, or not asked). */
-  private pmnLastfmState: string | null = null
-  private pmnLastfmError = false
   /** ListenBrainz's suggestions, once asked (null: not yet), and how asking is going or why it failed. */
   private pmnListenbrainz: ListenBrainzSuggestion[] | null = null
   private pmnListenbrainzState: string | null = null
@@ -108,10 +103,10 @@ export class RecommendView extends ItemView {
   /** Reads what the open tab needs (once), then redraws. */
   private async pmnLoadTab(): Promise<void> {
     if (this.pmnTab === 'recommendations' && !this.pmnItems) await this.pmnLookUp()
-    if (this.pmnTab === 'insights') await this.pmnReadHistory(this.pmnPeriod().from - 365 * 86400)
-    if (this.pmnTab === 'habits') {
-      // The year so far, and the two weeks before this one (which can reach back into last year).
-      const read = await this.pmnReadHistory(Math.min(monthsSoFar(new Date())[0].from, weeks(new Date()).weekBefore.from))
+    if (this.pmnTab === 'insights') {
+      // The period and a year before it (for rewatches), the year so far and the two weeks before
+      // this one (which can reach back into last year), for the weeks and months.
+      const read = await this.pmnReadHistory(Math.min(this.pmnPeriod().from - 365 * 86400, monthsSoFar(new Date())[0].from, weeks(new Date()).weekBefore.from))
       if (read || !this.pmnLengths) await this.pmnReadLengths()
     }
     if (this.pmnTab === 'insights' && !this.pmnFinished) {
@@ -168,10 +163,8 @@ export class RecommendView extends ItemView {
 
   /** Reads Plex and Steam for items with no note yet, then redraws. */
   private async pmnLookUp(): Promise<void> {
-    if (this.pmnLooking || (this.pmnLastfmState && !this.pmnLastfmError)) return
+    if (this.pmnLooking) return
     this.pmnLooking = true
-    this.pmnLastfm = null
-    this.pmnLastfmState = null
     this.pmnLookupError = null
     this.pmnRender()
     try {
@@ -189,7 +182,7 @@ export class RecommendView extends ItemView {
       this.pmnLooking = false
       this.pmnRender()
     }
-    if (!this.pmnLookupError) await Promise.all([this.pmnAskLastfm(), this.pmnAskListenbrainz()])
+    if (!this.pmnLookupError) await this.pmnAskListenbrainz()
   }
 
   /** Every song you have (a song key under each of its artists), so suggestions leave them out. */
@@ -230,46 +223,6 @@ export class RecommendView extends ItemView {
     return [...notes, ...(this.pmnItems ?? []).map(i => i.entry)]
   }
 
-  /**
-   * Asks Last.fm for songs like 50 of yours, drawn from your whole library (loved and much-played
-   * ones more often, `seedWeight`), then redraws with those you don't have.
-   */
-  private async pmnAskLastfm(): Promise<void> {
-    const key = this.pmnPlugin.settings.lastfmKey?.trim()
-    if (!key || this.pmnLastfmState) return
-    const music = this.pmnEntries().filter(e => e.group === 'music')
-    const seeds: Seed[] = []
-    for (const entry of music) {
-      const item = this.pmnTracks.get(entry.id)
-      const artist = item?.originalTitle || item?.grandparentTitle
-      if (!item || !artist) continue
-      seeds.push({ title: entry.title, artist, track: item.title, weight: seedWeight(entry.level ?? 0, item.viewCount ?? 0) })
-    }
-    if (!seeds.length) return
-    const chosen = pickSeeds(seeds, 50)
-    let done = 0
-    this.pmnLastfmError = false
-    const step = () => {
-      this.pmnLastfmState = `Asking Last.fm: ${done} of ${chosen.length}…`
-      this.pmnRender()
-    }
-    step()
-    try {
-      const tracks: { seed: Seed, similar: SimilarTrack[] }[] = []
-      for (const seed of chosen) {
-        tracks.push({ seed, similar: await similarTracks(key, seed.artist, seed.track, 50) })
-        done++
-        step()
-      }
-      this.pmnLastfm = lastfmSuggestions(tracks, this.pmnOwned(), new Set(this.pmnPlugin.settings.notInterested), 40)
-      this.pmnLastfmState = null
-    } catch (err) {
-      this.pmnLastfmError = true
-      this.pmnLastfmState = errorMessage(err)
-    }
-    this.pmnRender()
-  }
-
   private pmnRender(): void {
     const { contentEl } = this
     contentEl.empty()
@@ -286,7 +239,6 @@ export class RecommendView extends ItemView {
     }
     const body = contentEl.createDiv('pmn-dash-body')
     if (this.pmnTab === 'insights') this.pmnInsights(body)
-    else if (this.pmnTab === 'habits') this.pmnHabits(body)
     else if (this.pmnTab === 'randomizer') this.cards.randomizer(body)
     else this.pmnRecommendations(body)
   }
@@ -302,7 +254,7 @@ export class RecommendView extends ItemView {
     const titles = header.createDiv('pmn-dash-titles')
     titles.createDiv({ cls: 'pmn-dash-title', text: 'Recommendations' })
     const refresh = header.createEl('button', { text: this.pmnLooking ? 'Looking in Plex and Steam…' : 'Refresh' })
-    refresh.disabled = this.pmnLooking || Boolean(this.pmnLastfmState && !this.pmnLastfmError)
+    refresh.disabled = this.pmnLooking
     refresh.addEventListener('click', () => void this.pmnLookUp())
     if (this.pmnLookupError) {
       contentEl.createDiv({ cls: 'pmn-dash-note', text: `Only your notes are used: Plex and Steam couldn't be read (${this.pmnLookupError}).` })
@@ -323,7 +275,7 @@ export class RecommendView extends ItemView {
 
     const grid = contentEl.createDiv('pmn-dash-grid')
     for (const group of groups) {
-      // Music is suggested by Last.fm only: you rate every song, so your own library has none to suggest.
+      // Music is suggested by ListenBrainz only: you rate every song, so your own library has none to suggest.
       if (group === 'music') {
         // One place in the grid: songs to try, and the Revisit playlist under them.
         const column = grid.createDiv('pmn-dash-stack')
@@ -348,43 +300,37 @@ export class RecommendView extends ItemView {
   }
 
   /**
-   * Songs to try: Last.fm's and ListenBrainz's suggestions together, taking turns, each song once,
-   * ten at a time; one you listen to or turn down makes way for the next.
+   * Songs to try: ListenBrainz's suggestions, each song once, ten at a time; one you listen to or
+   * turn down makes way for the next.
    */
   private pmnSongsCard(parent: HTMLElement): void {
     const settings = this.pmnPlugin.settings
-    const card = parent.createDiv('pmn-card pmn-lastfm')
+    const card = parent.createDiv('pmn-card')
     card.createDiv({ cls: 'pmn-card-title', text: 'Songs' })
-    const lastfm = Boolean(settings.lastfmKey?.trim())
     const listenbrainz = Boolean(settings.listenbrainzUser?.trim())
-    if (!lastfm && !listenbrainz) {
-      card.createEl('p', { cls: 'pmn-dash-empty', text: 'Add a Last.fm API key or your ListenBrainz username in this plugin\'s settings, under other sources, to get songs you don\'t have yet.' })
+    if (!listenbrainz) {
+      card.createEl('p', { cls: 'pmn-dash-empty', text: 'Add your ListenBrainz username in this plugin\'s settings, under other sources, to get songs you don\'t have yet.' })
       return
     }
     const done = new Set([...settings.notInterested, ...settings.listenedTo])
-    const lists = [this.pmnLastfm ?? [], this.pmnListenbrainz ?? []].map(list => list.filter(s => !done.has(s.id)))
     const seen = new Set<string>()
     const songs: SongSuggestion[] = []
-    for (let i = 0; songs.length < 10 && i < Math.max(...lists.map(l => l.length)); i++) {
-      for (const list of lists) {
-        const song = list[i]
-        if (!song || songs.length >= 10) continue
-        const key = songKey(song.artist, song.track)
-        if (seen.has(key)) continue
-        seen.add(key)
-        songs.push(song)
-      }
+    for (const song of (this.pmnListenbrainz ?? []).filter(s => !done.has(s.id))) {
+      if (songs.length >= 10) break
+      const key = songKey(song.artist, song.track)
+      if (seen.has(key)) continue
+      seen.add(key)
+      songs.push(song)
     }
     for (const song of songs) this.pmnSongRow(card, song)
     // What's still being asked, or couldn't be.
     const states: string[] = []
-    if (lastfm && this.pmnLastfmState) states.push(this.pmnLastfmError ? `Last.fm couldn't be asked: ${this.pmnLastfmState}` : this.pmnLastfmState)
     if (listenbrainz && this.pmnListenbrainzState) states.push(this.pmnListenbrainzError ? `ListenBrainz couldn't be asked: ${this.pmnListenbrainzState}` : this.pmnListenbrainzState)
     for (const state of states) card.createEl('p', { cls: 'pmn-dash-empty', text: state })
     if (!songs.length && !states.length) {
       card.createEl('p', {
         cls: 'pmn-dash-empty',
-        text: this.pmnLooking ? 'Waiting for Plex…' : this.pmnLastfm || this.pmnListenbrainz ? 'No new songs right now. Refresh for others.' : 'Press Refresh to look for songs.',
+        text: this.pmnLooking ? 'Waiting for Plex…' : this.pmnListenbrainz ? 'No new songs right now. Refresh for others.' : 'Press Refresh to look for songs.',
       })
     }
   }
@@ -410,8 +356,8 @@ export class RecommendView extends ItemView {
     })
     const no = row.createDiv('pmn-rec-buttons').createEl('button', { cls: 'pmn-rec-no', text: 'Not interested' })
     no.addEventListener('click', () => void this.pmnNotInterested({ id: song.id, title: song.title }))
-    // Why: the songs of yours Last.fm found it like, or ListenBrainz's listeners like you.
-    text.createDiv({ cls: 'pmn-rec-why', text: song.because?.length ? `Like ${song.because.join(' and ')}` : 'Played by listeners with taste like yours' })
+    // Why: ListenBrainz's listeners like you.
+    text.createDiv({ cls: 'pmn-rec-why', text: 'Played by listeners with taste like yours' })
   }
 
   /**
@@ -529,6 +475,8 @@ export class RecommendView extends ItemView {
     next.disabled = period.to > Date.now() / 1000
     next.addEventListener('click', () => step(1))
     if (this.pmnHistoryState) el.createDiv({ cls: 'pmn-dash-note', text: this.pmnHistoryState })
+    const now = new Date()
+    this.pmnWeekStrip(el, now)
 
     const notes = this.pmnHistory?.notes ?? new Map<string, TFile>()
     const days = this.cards.days()
@@ -547,41 +495,22 @@ export class RecommendView extends ItemView {
     this.cards.listCard(reactionCol, 'How it felt', s.feelings.map(([word, n]) => ({ title: word, detail: `×${n}` })), 'No feelings in reactions then.')
     this.pmnFinishedCard(reactionCol)
 
-    // Each kind's count and list, as the cards you can embed in a note ("This month").
+    // Each kind's count (with this week's number) and list, then the weeks and this year's months,
+    // as the cards you can embed in a note.
+    const events = this.pmnHistory?.events ?? []
     const kindColumn = (kind: InsightsKind, worthKinds: [string, string][]) => {
       const col = column()
-      this.cards.monthCard(col, kind, s, period, days, pathOf)
+      const count = this.cards.monthCard(col, kind, s, period, days, pathOf)
+      this.cards.weekLine(count, kind, events, days, now)
+      this.cards.habitsCard(col, kind, events, days, now, false)
+      this.cards.monthsCard(col, kind, events, days, now)
       this.cards.worthCard(col, worthKinds, worth, { card: 'worth-a-few-words', kind })
-      return col
     }
-    const movieCol = kindColumn('movie', [['movie', 'A movie'], ['documentary', 'A documentary']])
-    const tvCol = kindColumn('tv', [['tv', 'A TV show']])
-    const bookCol = kindColumn('book', [['book', 'A book']])
-    const gameCol = kindColumn('game', [['game', 'A game']])
+    kindColumn('movie', [['movie', 'A movie'], ['documentary', 'A documentary']])
+    kindColumn('tv', [['tv', 'A TV show']])
+    kindColumn('book', [['book', 'A book']])
+    kindColumn('game', [['game', 'A game']])
     kindColumn('song', [['music', 'A song']])
-
-    // What you came back to: a card of its own at the bottom of each kind's column.
-    const settings = this.pmnPlugin.settings
-    const notAgain = new Set(settings.notRewatches)
-    // Empty, a card shows just its title.
-    const backAgain = (parent: HTMLElement, kind: PeriodSummary['rewatches'][number]['kind'], button: string) => {
-      this.cards.listCard(parent, 'Back again', s.rewatches.filter(r => r.kind === kind && !notAgain.has(r.id)).map(r => ({
-        title: r.title,
-        path: r.path,
-        action: {
-          text: button,
-          tip: 'Take it off this list',
-          run: () => {
-            settings.notRewatches.push(r.id)
-            void this.pmnPlugin.saveSettings().then(() => this.pmnRender())
-          },
-        },
-      })), '')
-    }
-    backAgain(movieCol, 'movie', 'Not a rewatch')
-    backAgain(tvCol, 'show', 'Not a rewatch')
-    backAgain(bookCol, 'book', 'Not a reread')
-    backAgain(gameCol, 'game', 'Not a replay')
   }
 
   /** What you finished lately (movies, and shows once every episode is watched), each to react to. */
@@ -614,68 +543,21 @@ export class RecommendView extends ItemView {
     }
   }
 
-  /** Habits: this week next to the weeks before, the year by month, and where things stand. Numbers only. */
-  private pmnHabits(el: HTMLElement): void {
-    const now = new Date()
-    const { thisWeek, lastWeek, weekBefore } = weeks(now)
-    // The week measured, Monday to Sunday: "Habits: Dec 21 – 27, 2026".
+  /** The week measured (Monday to Sunday, always the current one) and its hours of movies and TV. */
+  private pmnWeekStrip(el: HTMLElement, now: Date): void {
+    const { thisWeek, lastWeek } = weeks(now)
     const monday = new Date(thisWeek.from * 1000)
     const sunday = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 6)
     const month = (d: Date) => d.toLocaleDateString('en', { month: 'short' })
     const from = `${month(monday)} ${monday.getDate()}${monday.getFullYear() !== sunday.getFullYear() ? `, ${monday.getFullYear()}` : ''}`
-    const to = `${monday.getMonth() === sunday.getMonth() ? '' : `${month(sunday)} `}${sunday.getDate()}, ${sunday.getFullYear()}`
-    this.cards.header(el, `Habits: ${from} – ${to}`, 'This week runs Monday to Sunday.')
-    if (this.pmnHistoryState) el.createDiv({ cls: 'pmn-dash-note', text: this.pmnHistoryState })
+    const to = `${monday.getMonth() === sunday.getMonth() ? '' : `${month(sunday)} `}${sunday.getDate()}`
+    const strip = el.createDiv('pmn-dash-weekstrip')
+    strip.createEl('strong', { text: `This week: ${from} – ${to}` })
+    strip.createSpan({ text: 'Monday to Sunday, whichever month is shown' })
     const events = this.pmnHistory?.events ?? []
-    const days = this.cards.days()
     const lengths = this.pmnLengths ?? new Map<string, number>()
-    const weekPeriods = [weekBefore, lastWeek, thisWeek]
-    const months = monthsSoFar(now)
-    const monthLabels = months.map(p => new Date(p.from * 1000).toLocaleDateString('en', { month: 'short' }))
-    const byMonth = months.map(p => habitCounts(events, days, p))
-
-    // A column per kind, in the Insights order: this week's number, then the weeks, then the months.
-    const columns = el.createDiv('pmn-dash-columns')
-    for (const kind of ['movie', 'tv', 'book', 'game', 'song'] as InsightsKind[]) {
-      const col = columns.createDiv('pmn-dash-column')
-      this.cards.habitsCard(col, kind, events, days, now)
-      const [key, , unit] = HABIT_KINDS[kind]
-      const monthsCard = col.createDiv('pmn-card')
-      monthsCard.createDiv({ cls: 'pmn-card-title', text: `${now.getFullYear()} by month` })
-      this.cards.bars(monthsCard, byMonth.map((c, i) => ({ label: monthLabels[i], value: c[key] })), unit)
-    }
-
-    // Hours of movies and TV, where Plex knows how long they are.
-    const hours = weekPeriods.map(p => weekNumbers(events, p, lengths).hours)
-    const metrics = el.createDiv('pmn-dash-metrics')
-    this.cards.metric(metrics, 'Hours of movies and TV this week', `${hours[2]} h`, this.pmnLengths ? compared(hours[2], hours[1], ' h') : 'Working out the hours…')
-
-    // Where things stand, from your notes' statuses.
-    const counts = new Map<string, { all: number, month: number }>()
-    const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime()
-    for (const lib of Object.values(this.pmnPlugin.settings.libraries)) {
-      if (lib.target === 'skip') continue
-      const props = lib.properties.filter(m => m.source === 'status' && m.name.trim()).map(m => m.name.trim())
-      if (!props.length) continue
-      const folder = `${lib.folder.replace(/\/+$/, '')}/`
-      for (const file of this.app.vault.getMarkdownFiles()) {
-        if (!file.path.startsWith(folder)) continue
-        const fm = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {}
-        for (const name of props) {
-          const value: unknown = fm[name]
-          if (typeof value !== 'string' || !value.trim()) continue
-          const c = counts.get(value.trim().toLowerCase()) ?? { all: 0, month: 0 }
-          c.all++
-          if (file.stat.mtime >= monthStart) c.month++
-          counts.set(value.trim().toLowerCase(), c)
-        }
-      }
-    }
-    const grid = el.createDiv('pmn-dash-grid')
-    this.cards.listCard(grid, 'Where things stand', [...counts].sort((a, b) => b[1].all - a[1].all).map(([status, c]) => ({
-      title: status,
-      detail: `${c.all}${c.month ? ` (${c.month} with notes changed this month)` : ''}`,
-    })), 'No statuses in your notes yet.')
+    const [before, current] = [lastWeek, thisWeek].map(p => weekNumbers(events, p, lengths).hours)
+    strip.createSpan({ text: this.pmnLengths ? `${current} h of movies and TV, ${compared(current, before, ' h')}` : 'Working out the hours of movies and TV…' })
   }
 
   private async pmnNotInterested(entry: { id: string, title: string }): Promise<void> {

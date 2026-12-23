@@ -46,15 +46,13 @@ import { episodeEntry, episodesByDay, episodesOn, withActivity, type WatchedEpis
 import { PlexClient } from './plex'
 import { HltbClient } from './hltb'
 import { excludedByChoice, mustAskAgain, rememberChoice, type RememberedChoice } from './approval-memory'
-import { buildFrontmatter, FIELD_SOURCES, DEFAULT_TAGS, playCount, CHECKED_SOURCES, HLTB_SOURCES, LENGTH_SOURCES, sameLengthOtherForm, linkPropertyNames, checkValue, listOf, PLAY_SOURCES, MIRRORED_SOURCES, noteStars, ratingDirection, ratingLabel, RATING_SOURCES, starEmoji, type RatingScale, sameLyrics, sameValue, sourceValue, userStars, vagueDate, playtimeShrinks, STATUS_SOURCES, statusMovesForward, collectionStatus, gameStarted, UNCHECKED_SOURCES, usesSource, type FieldSource, type PropertyMapping } from './properties'
+import { buildFrontmatter, FIELD_SOURCES, DEFAULT_TAGS, CHECKED_SOURCES, HLTB_SOURCES, LENGTH_SOURCES, sameLengthOtherForm, linkPropertyNames, checkValue, listOf, PLAY_SOURCES, MIRRORED_SOURCES, noteStars, ratingDirection, ratingLabel, RATING_SOURCES, starEmoji, type RatingScale, sameLyrics, sameValue, sourceValue, userStars, vagueDate, playtimeShrinks, STATUS_SOURCES, statusMovesForward, collectionStatus, gameStarted, UNCHECKED_SOURCES, usesSource, type FieldSource, type PropertyMapping } from './properties'
 import { SteamClient } from './steam'
 import { gameItem } from './steam-data'
 import { leftOutAfter, namesToAdd, takenOut } from './song-playlists'
 import { localPlaytimeFile, readLocalPlaytimes, readSteamCollections } from './steam-local'
 import { lyricsOf, readFileTags, writeOwnTag } from './music-files'
 import { fileNotesText, fileTagList, isSongNotesRow, isSongTagsRow, songTagDiff, unionTags, withFileNotes } from './song-tags'
-import { userPlayCounts } from './lastfm'
-import { songKey, versionKey } from './lastfm-data'
 import { steamGridCovers, type CoverChoice } from './steamgriddb'
 
 export interface SyncResult {
@@ -175,18 +173,6 @@ interface Checks {
   sameLength: Set<string>
   /** Those always offered unticked: a status or rating of yours, a length the source doesn't know. */
   yours?: Set<string>
-}
-
-/** A song's play count from Plex and from Last.fm, to choose between (see `planCountChoices`). */
-interface CountChoice {
-  name: string
-  current: unknown
-  plex: number
-  lastfm: number
-  /** Which are offered: those the note doesn't already have. */
-  offer: { plex: boolean, lastfm: boolean }
-  /** The one that starts ticked, if any. */
-  ticked: 'plex' | 'lastfm' | null
 }
 
 /** A Plex music playlist a song is in, with the entry Plex removes it by. */
@@ -342,58 +328,6 @@ export class PlexSync {
   private onlyLibraries: Set<string> | null = null
   /** "Apply to the rest of this group": the lines left unticked then, by group. */
   private readonly approvedGroups = new Map<string, RememberedChoice>()
-  /** Songs (`songKey`) the music libraries have more than one version of, for `planCountChoices`. */
-  private songsWithVersions = new Set<string>()
-
-  /**
-   * A song's play count properties where Last.fm's count (from `counts`, by `versionKey`) differs
-   * from Plex's: `replaced` names them (their usual Plex line is left out, so a count you chose
-   * isn't changed back), and `choices` offers whichever of the two the note doesn't have yet,
-   * the higher one ticked when it has neither. A check only looks at the properties chosen. A
-   * choice turned down isn't offered again while the note and both counts stay the same.
-   * A song with other versions in the library (`songsWithVersions`: a remix, an acoustic one) whose
-   * note has more plays than both sources is offered the higher of them anyway, unticked: before
-   * 0.0.165 every version was given Last.fm's plays of all of them added together.
-   */
-  private planCountChoices(file: TFile, item: PlexItem, lib: LibrarySetting, counts: Map<string, number>, chosen: Set<string> | null): { replaced: Set<string>, choices: CountChoice[] } | null {
-    const artist = trackArtist(item)
-    if (lib.target !== 'music' || item.type !== 'track' || !artist) return null
-    const lastfm = counts.get(versionKey(artist, item.title))
-    const plex = playCount(item)
-    if (lastfm === undefined) return null
-    const versioned = this.songsWithVersions.has(songKey(artist, item.title))
-    if (lastfm === plex && !versioned) return null
-    const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {}
-    const locked = this.settings.lockedProperties[file.path] ?? []
-    const replaced = new Set<string>()
-    const choices: CountChoice[] = []
-    for (const m of lib.properties) {
-      const name = m.name.trim()
-      if (m.source !== 'viewCount' || !name || (chosen && !chosen.has(name)) || locked.includes(name)) continue
-      // Last.fm's count turned down for this song: left out (Plex's updates it as usual) until Last.fm
-      // gains plays Plex doesn't know about, its lead over Plex growing past what it was then.
-      const gap = this.settings.lastfmGaps[`${item.ratingKey}|${name}`]
-      if (gap !== undefined && lastfm - plex <= gap) continue
-      replaced.add(name)
-      const current: unknown = frontmatter[name]
-      const now = typeof current === 'number' ? current : typeof current === 'string' && current.trim() ? Number(current) : NaN
-      if (this.isKept(`${item.ratingKey}|count:${name}`, current, `${plex}/${lastfm}`)) continue
-      // Never a lower count than the note's (it may count plays neither source knows about).
-      const higher = (count: number) => !Number.isFinite(now) || count > now
-      const offer = { plex: now !== plex && higher(plex), lastfm: lastfm !== plex && now !== lastfm && higher(lastfm) }
-      // Counted together with its other versions before: the right count, lower, for you to tick.
-      const fixing = versioned && Number.isFinite(now) && now > Math.max(plex, lastfm)
-      if (fixing) {
-        if (lastfm >= plex) offer.lastfm = true
-        else offer.plex = true
-      }
-      if (!offer.plex && !offer.lastfm) continue
-      const ticked = fixing ? null : offer.plex && offer.lastfm ? (lastfm > plex ? 'lastfm' : 'plex') : null
-      choices.push({ name, current, plex, lastfm, offer, ticked })
-    }
-    return { replaced, choices }
-  }
-
   /** Every song in a (not smart) Plex music playlist, by its rating key: the playlists it's in. */
   private async readSongPlaylists(): Promise<Map<string, SongPlaylist[]>> {
     const out = new Map<string, SongPlaylist[]>()
@@ -563,7 +497,7 @@ export class PlexSync {
 
   /**
    * The request with each line saying where its value comes from and where it's written, so lines
-   * about the same data from several places (a play count from Plex and from Last.fm, your rating
+   * about the same data from several places (a playtime from Steam and the Steam app, your rating
    * for the note and for Plex) can't be taken for different properties.
    */
   private withSources(request: ApprovalRequest, item: PlexItem, lib: LibrarySetting): ApprovalRequest {
@@ -587,7 +521,7 @@ export class PlexSync {
       if (key.startsWith('rescale:')) return { source: 'This note, in the star scale', writesTo: 'This note' }
       if (key === 'rename') return { source: 'The library\'s file name format', writesTo: 'This note\'s file name' }
       if (key === 'file') return { source: 'The library\'s file name format' }
-      const name = key.slice(key.indexOf(':') + 1).replace(/^(plex|lastfm|steam|steamapp):/, '')
+      const name = key.slice(key.indexOf(':') + 1).replace(/^(plex|steam|steamapp):/, '')
       return { source: sourceOf(name), writesTo: 'This note' }
     }
     return { ...request, lines: request.lines.map(line => {
@@ -890,28 +824,6 @@ export class PlexSync {
     ]
     const counting = updating.length > 0
     const sendingRatings = full && this.settings.sendRatings
-    // Songs' play counts on Last.fm, offered beside Plex's where a pop-up can ask.
-    let lastfmCounts: Map<string, number> | null = null
-    const askable = genreCheck || (full && this.settings.askBeforeChanges && Boolean(this.approve))
-    const songCounts = active.some(([, lib]) => lib.target === 'music' && lib.properties.some(m => m.source === 'viewCount' && m.name.trim()))
-    if (askable && songCounts && this.settings.lastfmKey?.trim() && this.settings.lastfmUser?.trim()) {
-      progress('Reading your play counts on Last.fm…')
-      try {
-        lastfmCounts = await userPlayCounts(this.settings.lastfmKey, this.settings.lastfmUser)
-        if (!lastfmCounts) result.failed.push({ title: 'Last.fm', error: `Last.fm doesn't know the user "${this.settings.lastfmUser}"` })
-        // Songs the library has more than one version of ("Fantasy" and "Fantasy [Remix]").
-        const versions = new Map<string, Set<string>>()
-        for (const { item, lib } of entries) {
-          const artist = trackArtist(item)
-          if (lib.target !== 'music' || item.type !== 'track' || !artist) continue
-          const key = songKey(artist, item.title)
-          versions.set(key, (versions.get(key) ?? new Set()).add(versionKey(artist, item.title)))
-        }
-        this.songsWithVersions = new Set([...versions].filter(([, v]) => v.size > 1).map(([key]) => key))
-      } catch (err) {
-        result.failed.push({ title: 'Last.fm', error: `play counts couldn't be read: ${errorText(err)}` })
-      }
-    }
     // Songs' Plex playlists, to go in their notes' Playlist property (full syncs only).
     let songPlaylists: Map<string, SongPlaylist[]> | null = null
     if (full && this.plex && active.some(([, lib]) => lib.target === 'music')) {
@@ -1016,20 +928,6 @@ export class PlexSync {
           } catch (err) {
             result.failed.push({ title: item.title, error: `checking failed: ${errorText(err)}` })
           }
-          // A song's play count on Last.fm, when it differs from Plex's, is offered beside it to choose
-          // from, in place of the usual line for the property.
-          const counts = lastfmCounts ? this.planCountChoices(file, item, lib, lastfmCounts, genreCheck ? chosenOf(lib) : null) : null
-          if (counts?.replaced.size) {
-            if (plays) {
-              plays = { ...plays, names: plays.names.filter(n => !counts.replaced.has(n)) }
-              if (!plays.names.length) plays = null
-            }
-            if (checks) {
-              checks.names = checks.names.filter(n => !counts.replaced.has(n))
-              if (!checks.names.length) checks = null
-            }
-          }
-          const countChoices = counts?.choices ?? []
           // A game's playtime where Steam's web service and the Steam app here disagree: both, to choose from.
           const times = genreCheck || asking || checkInAsking ? this.planPlaytimeChoices(file, item, lib, genreCheck ? chosenOf(lib) : null) : null
           if (times?.replaced.size) {
@@ -1050,7 +948,7 @@ export class PlexSync {
             checks.names = checks.names.filter(name => !rescale.names.includes(name))
             if (!checks.names.length) checks = null
           }
-          if (!renameTo && !fill && !plays && !links && !checks && !toPlex && !rescale && !fileWrites.length && !countChoices.length && !timeChoices.length && !lists) continue
+          if (!renameTo && !fill && !plays && !links && !checks && !toPlex && !rescale && !fileWrites.length && !timeChoices.length && !lists) continue
 
           const lines: ApprovalLine[] = []
           const now = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {}
@@ -1098,19 +996,6 @@ export class PlexSync {
               lines.push({ key: `count:${from}:${c.name}`, label: c.name, current: describeValue(c.current), value: String(c[from]), edit: 'number', unticked: true, source: sourceName(from), ...i === 0 && also.length ? { also } : {} })
             })
           }
-          for (const c of countChoices) {
-            const sourceName = (from: 'plex' | 'lastfm') => from === 'plex' ? 'Plex' : 'Last.fm'
-            const offered = (['plex', 'lastfm'] as const).filter(from => c.offer[from])
-            // The source not offered is still shown beside the other, for comparison.
-            const also = (['plex', 'lastfm'] as const).filter(from => !c.offer[from]).map(from => ({
-              source: sourceName(from),
-              value: String(c[from]),
-              note: String(c[from]) === describeValue(c.current) ? 'Same as now' : 'Lower than now: not offered',
-            }))
-            offered.forEach((from, i) => {
-              lines.push({ key: `count:${from}:${c.name}`, label: c.name, current: describeValue(c.current), value: String(c[from]), edit: 'number', unticked: c.ticked !== from, source: sourceName(from), ...i === 0 && also.length ? { also } : {} })
-            })
-          }
           for (const write of fileWrites) {
             lines.push({ key: `file:${write.name}`, label: `${write.name} in the music file`, current: write.from, value: write.to, edit: 'text', unticked: true })
           }
@@ -1130,20 +1015,7 @@ export class PlexSync {
               this.settings.keptValues[`${item.ratingKey}|plexRating`] = String(toPlex)
               result.keptLinks++
             }
-            // A play count from Plex or Last.fm, whichever was ticked (both ticked: the one that started unticked).
             const countValues: Record<string, unknown> = {}
-            for (const c of countChoices) {
-              // Last.fm's left unticked: not offered for this song again while its lead over Plex stays the same.
-              if (c.offer.lastfm && excluded.has(`count:lastfm:${c.name}`)) this.settings.lastfmGaps[`${item.ratingKey}|${c.name}`] = c.lastfm - c.plex
-              const ticked = (['plex', 'lastfm'] as const).filter(from => c.offer[from] && !excluded.has(`count:${from}:${c.name}`))
-              const from = ticked.length > 1 ? ticked.find(f => f !== c.ticked)! : ticked[0]
-              if (!from) {
-                this.keep(`${item.ratingKey}|count:${c.name}`, c.current, `${c.plex}/${c.lastfm}`)
-                continue
-              }
-              const edited = edits[`count:${from}:${c.name}`]
-              countValues[c.name] = edited === undefined ? c[from] : parseEdit(edited, 'number')
-            }
             // A playtime from Steam's web service or the Steam app here, whichever you picked.
             for (const c of timeChoices) {
               const from = (['steam', 'steamapp'] as const).find(f => c.offer[f] && !excluded.has(`count:${f}:${c.name}`))
@@ -2846,7 +2718,7 @@ export class PlexSync {
       if (STATUS_SOURCES.includes(m.source) && !statusMovesForward(from[name], value, lib.values)) continue
       // A playtime never goes down: one longer in the note than Steam's stays.
       if (m.source === 'playtime' && playtimeShrinks(from[name], value)) continue
-      // Nor does a song's play count (it may be Last.fm's, which counts plays elsewhere too).
+      // Nor does a song's play count (it may count plays Plex doesn't know about).
       if (m.source === 'viewCount' && lib.target === 'music' && playtimeShrinks(from[name], value)) continue
       to[name] = value
     }

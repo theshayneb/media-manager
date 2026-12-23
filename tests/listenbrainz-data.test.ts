@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { listenbrainzSuggestions, parseRecommended, parseRecordings, spotifySearch } from '../src/listenbrainz-data'
-import { songKey } from '../src/lastfm-data'
+import { songKey } from '../src/song-key'
 
 describe('ListenBrainz recommendations', () => {
   it('reads recommended recordings and their artists and titles, leaving out songs you have or turned down', () => {

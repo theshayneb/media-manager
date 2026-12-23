@@ -1594,3 +1594,35 @@
 .is-mobile .pmn-reaction .modal-content {
   padding-bottom: 50vh;
 }
+
+/* Insights: this week's number under each count, and the week strip at the top. */
+.pmn-dash-week {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--size-4-2);
+  margin-top: var(--size-4-2);
+  padding-top: var(--size-4-2);
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.pmn-dash-week strong {
+  color: var(--text-accent);
+}
+
+.pmn-dash-weekstrip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--size-4-1) var(--size-4-3);
+  margin-bottom: var(--size-4-4);
+  padding: var(--size-4-3) var(--size-4-4);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-l);
+  background: var(--background-secondary);
+}
+
+.pmn-dash-weekstrip span {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}

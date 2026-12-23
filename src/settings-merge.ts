@@ -25,7 +25,7 @@ const SEP = '\u0001'
 export const STAMPS_KEPT = 180 * 86400 * 1000
 
 /** Maps merged entry by entry. */
-const MAPS = ['reactionsDone', 'gamePlaytimes', 'gameFinishSeen', 'lastfmGaps', 'fileNameReplacements', 'ignored', 'merged',
+const MAPS = ['reactionsDone', 'gamePlaytimes', 'gameFinishSeen', 'fileNameReplacements', 'ignored', 'merged',
   'checkByLibrary', 'syncCompare', 'keptLinks', 'lockedProperties', 'keptValues', 'ratingsSeen', 'ratingsReviewed', 'libraries',
   'relatedAnswered', 'gameDays', 'playlistsSeen', 'playlistsLeftOut'] as const
 /** Lists of distinct strings merged entry by entry (order: this copy's, then the other's additions). */

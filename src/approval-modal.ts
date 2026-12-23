@@ -49,7 +49,7 @@ export interface ApprovalLine {
   choices?: CoverChoice[]
   /** Something wrong with what's in the note now, pointed out next to it (a duration that isn't a number). */
   warn?: string
-  /** Where the new value comes from ("Plex", "Last.fm", "This note"), shown under it. */
+  /** Where the new value comes from ("Plex", "Steam", "This note"), shown under it. */
   source?: string
   /** Where it's written ("This note", "Plex", "Music file"), shown under the property's name. */
   writesTo?: string
@@ -177,7 +177,7 @@ export class ApprovalModal extends Modal {
     if (several.length) {
       contentEl.insertBefore(createEl('p', {
         cls: 'setting-item-description',
-        text: `${several.join(', ')}: more than one source has a value, each in its own column. Tick the one to write to the note.${lines.some(l => l.source === 'Last.fm') ? ' Leave Last.fm\'s unticked and it isn\'t offered for this song again, unless it gains plays Plex doesn\'t know about; Plex\'s count still updates.' : ''}`,
+        text: `${several.join(', ')}: more than one source has a value, each in its own column. Tick the one to write to the note.`,
       }), table.parentElement)
     }
     for (const row of rows) {
