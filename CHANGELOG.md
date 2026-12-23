@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.0.237] - 2026-12-23
+
+- Weeks on the Insights tab now run Sunday to Saturday.
+
 ## [0.0.236] - 2026-12-23
 
 - Insights and Habits are one tab now. Each kind's count card shows this week's number against last week's, and each column has its "Week by week" and "This year by month" bars under its list. A strip at the top names the week measured (Monday to Sunday) and its hours of movies and TV.

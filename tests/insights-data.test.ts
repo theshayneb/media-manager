@@ -56,9 +56,15 @@ describe('insights', () => {
     expect(s.rewatches).toEqual([])
   })
 
+  it('starts weeks on Sunday', () => {
+    const { thisWeek, lastWeek } = weeks(new Date(2026, 11, 20, 9)) // a Sunday
+    expect(new Date(thisWeek.from * 1000)).toEqual(new Date(2026, 11, 20))
+    expect(new Date(lastWeek.from * 1000)).toEqual(new Date(2026, 11, 13))
+  })
+
   it('compares this week with last, plainly', () => {
     const { thisWeek, lastWeek } = weeks(new Date(2026, 9, 16, 12)) // a Friday
-    expect(new Date(thisWeek.from * 1000).getDay()).toBe(1)
+    expect(new Date(thisWeek.from * 1000).getDay()).toBe(0)
     const events = watchEvents([
       { type: 'movie', title: 'Arrival', ratingKey: '1', viewedAt: at(2026, 10, 14), accountID: 1 },
       { type: 'episode', title: 'Pilot', grandparentTitle: 'Lost', ratingKey: '881', viewedAt: at(2026, 10, 8), accountID: 1 },

@@ -543,17 +543,17 @@ export class RecommendView extends ItemView {
     }
   }
 
-  /** The week measured (Monday to Sunday, always the current one) and its hours of movies and TV. */
+  /** The week measured (Sunday to Saturday, always the current one) and its hours of movies and TV. */
   private pmnWeekStrip(el: HTMLElement, now: Date): void {
     const { thisWeek, lastWeek } = weeks(now)
-    const monday = new Date(thisWeek.from * 1000)
-    const sunday = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 6)
+    const first = new Date(thisWeek.from * 1000)
+    const last = new Date(first.getFullYear(), first.getMonth(), first.getDate() + 6)
     const month = (d: Date) => d.toLocaleDateString('en', { month: 'short' })
-    const from = `${month(monday)} ${monday.getDate()}${monday.getFullYear() !== sunday.getFullYear() ? `, ${monday.getFullYear()}` : ''}`
-    const to = `${monday.getMonth() === sunday.getMonth() ? '' : `${month(sunday)} `}${sunday.getDate()}`
+    const from = `${month(first)} ${first.getDate()}${first.getFullYear() !== last.getFullYear() ? `, ${first.getFullYear()}` : ''}`
+    const to = `${first.getMonth() === last.getMonth() ? '' : `${month(last)} `}${last.getDate()}`
     const strip = el.createDiv('pmn-dash-weekstrip')
     strip.createEl('strong', { text: `This week: ${from} – ${to}` })
-    strip.createSpan({ text: 'Monday to Sunday, whichever month is shown' })
+    strip.createSpan({ text: 'Sunday to Saturday, whichever month is shown' })
     const events = this.pmnHistory?.events ?? []
     const lengths = this.pmnLengths ?? new Map<string, number>()
     const [before, current] = [lastWeek, thisWeek].map(p => weekNumbers(events, p, lengths).hours)

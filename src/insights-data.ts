@@ -134,14 +134,14 @@ export function yearPeriod(year: number): Period {
   return { from: seconds(new Date(year, 0, 1)), to: seconds(new Date(year + 1, 0, 1)) }
 }
 
-/** This week (from Monday) up to now, and the whole week before it. */
+/** This week (from Sunday, at the owner's request since 0.0.237) up to now, and the two whole weeks before it. */
 export function weeks(now: Date): { thisWeek: Period, lastWeek: Period, weekBefore: Period } {
-  const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7))
-  const before = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() - 7)
-  const earlier = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() - 14)
+  const sunday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - now.getDay())
+  const before = new Date(sunday.getFullYear(), sunday.getMonth(), sunday.getDate() - 7)
+  const earlier = new Date(sunday.getFullYear(), sunday.getMonth(), sunday.getDate() - 14)
   return {
-    thisWeek: { from: seconds(monday), to: seconds(now) },
-    lastWeek: { from: seconds(before), to: seconds(monday) },
+    thisWeek: { from: seconds(sunday), to: seconds(now) },
+    lastWeek: { from: seconds(before), to: seconds(sunday) },
     weekBefore: { from: seconds(earlier), to: seconds(before) },
   }
 }
