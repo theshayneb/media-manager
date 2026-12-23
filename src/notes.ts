@@ -48,6 +48,8 @@ export interface PlexItem {
   /** Album title. */
   parentTitle?: string
   parentRatingKey?: string
+  /** An episode's show. */
+  grandparentRatingKey?: string
   parentYear?: number
   parentThumb?: string
   /** Track number. */

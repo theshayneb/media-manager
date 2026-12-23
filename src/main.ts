@@ -266,6 +266,21 @@ export default class PlexMediaNotesPlugin extends Plugin {
     })
 
     this.addCommand({
+      id: 'watch-report',
+      name: 'What does Plex\'s history say about this note?',
+      checkCallback: (checking: boolean) => {
+        const file = this.app.workspace.getActiveFile()
+        if (!file || file.extension !== 'md') return false
+        if (!checking) {
+          void new PlexSync(this.app, this.settings, () => this.saveSettings()).watchReport(file).then(
+            lines => new ReportModal(this.app, `${file.basename}: Plex history`, lines).open(),
+            err => new Notice(`Couldn't read it: ${errorMessage(err)}`),
+          )
+        }
+        return true
+      },
+    })
+    this.addCommand({
       id: 'game-playtime',
       name: 'What does Steam say about this game\'s playtime?',
       checkCallback: (checking: boolean) => {

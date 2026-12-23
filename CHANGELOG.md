@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.0.233] - 2026-12-23
+
+- Insights and Habits now also count movies and episodes that Plex's libraries say you watched but that aren't in Plex's watch history (such as ones marked as watched by hand), dated when Plex says they were last watched.
+- New command "What does Plex's history say about this note?": lists every viewing of the open note's movie or show in Plex's history over the last 30 days, and whether the dashboard counts each one or why not (another Plex account, a library not in the settings or set to Skip, a bedtime show, ignored), plus what Plex says about the item itself.
+
 ## [0.0.232] - 2026-12-23
 
 - "Just finished" (the check-in's "How was it?" step) now finds movies you marked as watched by hand in Plex, which Plex's watch history leaves out, by asking each movie library what was last watched in the past two weeks.

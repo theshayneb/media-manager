@@ -155,3 +155,19 @@ describe('habits', () => {
     expect(habitCounts(events, days, months[9]).movies).toBe(1)
   })
 })
+
+describe('viewedOutsideHistory', () => {
+  it('adds what was marked as watched by hand, not what the history already has', async () => {
+    const { viewedOutsideHistory } = await import('../src/insights-data')
+    const history = [{ kind: 'movie' as const, key: '1', title: 'Arrival', viewedAt: 1000 }]
+    expect(viewedOutsideHistory(history, [
+      { kind: 'movie', key: '1', title: 'Arrival', lastViewedAt: 1000 + 3600 },
+      { kind: 'movie', key: '9', title: 'Wicker', lastViewedAt: 5000 },
+      { kind: 'episode', key: '30', title: 'Fake or Fortune', parent: '7', lastViewedAt: 6000 },
+      { kind: 'movie', key: '3', title: 'Never', lastViewedAt: undefined },
+    ])).toEqual([
+      { kind: 'movie', key: '9', title: 'Wicker', parent: undefined, viewedAt: 5000 },
+      { kind: 'episode', key: '30', title: 'Fake or Fortune', parent: '7', viewedAt: 6000 },
+    ])
+  })
+})

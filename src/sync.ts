@@ -40,7 +40,7 @@ import {
   compareTitles,
 } from './notes'
 import { lookUpBook } from './discover'
-import { watchEvents, type WatchEvent } from './insights-data'
+import { viewedOutsideHistory, watchEvents, type WatchEvent } from './insights-data'
 import { addGameDay, addReaction, finishedKey, finishSeen, gameDaysToAsk, playedText, reactedSince, type Finished, type Reaction, type ReactionProperties } from './reactions'
 import { episodeEntry, episodesByDay, episodesOn, withActivity, type WatchedEpisode, gamesPlayed, inWindow, isListedShow, insertEntries, linkTarget, moviesByDay, relatedKey, watchedEpisodes, watchedMovies, withRelated, type HistoryEntry, type WatchedMovie } from './daily-episodes'
 import { PlexClient } from './plex'
@@ -1573,7 +1573,23 @@ export class PlexSync {
     const plex = this.plex ?? new PlexClient(this.settings.serverUrl, this.settings.token)
     const { notes, ignoredShow, ignoredMovie } = this.watchNotes()
     // What you said to skip or ignore in syncs and checks is left out here too.
-    const events = watchEvents(this.counted(await plex.history(since, 500, 100_000))).filter(e =>
+    const fromHistory = watchEvents(this.counted(await plex.history(since, 500, 100_000)))
+    // Movies and episodes marked as watched by hand aren't in the history: each library says when
+    // they were last watched (only that once, so an earlier viewing of one isn't known).
+    const viewed: Parameters<typeof viewedOutsideHistory>[1] = []
+    for (const [key, lib] of Object.entries(this.settings.libraries).filter(([key, l]) => /^\d+$/.test(key) && ['movie', 'documentary', 'tv'].includes(l.target))) {
+      try {
+        const tv = lib.target === 'tv'
+        for (const item of await plex.viewedSince(key, since, tv ? 4 : 1)) {
+          viewed.push(tv
+            ? { kind: 'episode', key: item.ratingKey, title: item.grandparentTitle ?? '', parent: item.grandparentRatingKey !== undefined ? String(item.grandparentRatingKey) : undefined, lastViewedAt: item.lastViewedAt }
+            : { kind: 'movie', key: item.ratingKey, title: item.title, lastViewedAt: item.lastViewedAt })
+        }
+      } catch (err) {
+        console.warn(`Media Manager: reading what was last watched in ${lib.title} failed`, err)
+      }
+    }
+    const events = [...fromHistory, ...viewedOutsideHistory(fromHistory, viewed)].filter(e =>
       e.kind === 'movie' ? !ignoredMovie(e.key, e.title) : e.kind === 'episode' ? !ignoredShow(e.parent ?? '', e.title) && !this.bedtime(e.title, e.viewedAt) : !(e.key in this.settings.ignored))
     // Songs are counted under the track's own artist, which the history leaves out (it has the album artist).
     const missing = [...new Set(events.filter(e => e.kind === 'track' && e.key && !KNOWN_ARTISTS.has(e.key)).map(e => e.key))]
@@ -1902,6 +1918,48 @@ export class PlexSync {
    * library's properties hold Steam's playtime, Steam's web service's number, and the Steam app's
    * own on this computer (where it looked, whether it was read).
    */
+  /**
+   * "What does Plex's history say about this note?": every entry of the last 30 days for the note's
+   * movie or show (by its Plex link, tie or name), whose account and library, and whether the
+   * dashboard and Just finished count it and why not.
+   */
+  async watchReport(file: TFile): Promise<string[]> {
+    if (!plexReady(this.settings)) return ['Plex isn\'t set up in the settings.']
+    const plex = this.plex ?? new PlexClient(this.settings.serverUrl, this.settings.token)
+    const { notes, ignoredShow, ignoredMovie } = this.watchNotes()
+    const keys = [...notes].filter(([, f]) => f.path === file.path).map(([k]) => k)
+    const out: string[] = []
+    out.push(keys.length ? `✓ This note is tied to Plex item ${keys.join(', ')} (by its link or a tie).` : '✗ This note has no Plex link or tie, so it\'s matched by its name only.')
+    const since = Math.floor(Date.now() / 1000) - 30 * 86400
+    const history = await plex.history(since, 500, 20_000)
+    const name = file.basename.replace(/\s*\(\d{4}\)$/, '').toLowerCase()
+    const mine = history.filter(h => {
+      const key = h.ratingKey !== undefined ? String(h.ratingKey) : ''
+      const show = h.grandparentRatingKey !== undefined ? String(h.grandparentRatingKey) : /\/library\/metadata\/(\d+)/.exec(h.grandparentKey ?? '')?.[1] ?? ''
+      return keys.includes(key) || keys.includes(show) || (h.type === 'movie' ? h.title : h.grandparentTitle)?.toLowerCase() === name
+    })
+    out.push(`Plex's history has ${history.length} entries in the last 30 days, ${mine.length} of them for this note.`)
+    const counted = new Set(this.counted(mine))
+    for (const h of mine) {
+      const when = h.viewedAt ? moment.unix(h.viewedAt).format('ddd D MMM, HH:mm') : 'no time'
+      const what = h.type === 'episode' ? `S${String(h.parentIndex ?? 0).padStart(2, '0')}E${String(h.index ?? 0).padStart(2, '0')} ${h.title ?? ''}` : h.title ?? ''
+      const lib = h.librarySectionID !== undefined ? this.settings.libraries[String(h.librarySectionID)] as LibrarySetting | undefined : undefined
+      const why = h.accountID !== undefined && h.accountID !== 1 ? `not counted: watched on another Plex account (account ${h.accountID}; only the server owner's, account 1, counts)`
+        : !counted.has(h) ? `not counted: its Plex library (${h.librarySectionID}) is ${lib ? `set to Skip (${lib.title})` : 'not in the settings\' libraries'}`
+        : h.type === 'episode' && this.bedtime(h.grandparentTitle ?? '', h.viewedAt ?? 0) ? 'not counted: a bedtime show watched at bedtime'
+        : h.type === 'episode' ? (ignoredShow(String(h.grandparentRatingKey ?? ''), h.grandparentTitle ?? '') ? 'not counted: the show is ignored' : 'counted')
+        : ignoredMovie(String(h.ratingKey ?? ''), h.title ?? '') ? 'not counted: the movie is ignored' : 'counted'
+      out.push(`${why === 'counted' ? '✓' : '✗'} ${when} · ${what} · ${why}`)
+    }
+    for (const key of keys) {
+      const item = await plex.item(key).catch(() => null)
+      if (!item) continue
+      out.push(`Plex says ${item.title}: watched ${item.viewCount ?? 0} times${item.lastViewedAt ? `, last on ${moment.unix(item.lastViewedAt).format('ddd D MMM, HH:mm')}` : ''}${item.leafCount ? `, ${item.viewedLeafCount ?? 0} of ${item.leafCount} episodes watched` : ''}.`)
+    }
+    if (!mine.length) out.push('✗ Nothing in the history for it: Plex adds a viewing only once about 90% of it has played, on the server owner\'s account; items marked as watched by hand aren\'t added (the dashboard now reads those from the library instead).')
+    return out
+  }
+
   async gamePlaytimeReport(file: TFile): Promise<string[]> {
     const out: string[] = []
     const lib = this.settings.libraries[STEAM_LIBRARY] as LibrarySetting | undefined

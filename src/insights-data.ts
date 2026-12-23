@@ -33,6 +33,21 @@ export function watchEvents(history: HistoryEntry[]): WatchEvent[] {
   return out
 }
 
+/**
+ * Movies and episodes Plex's libraries say were last watched (`lastViewedAt`) that the history
+ * hasn't got a viewing of within 12 hours: ones marked as watched by hand, which Plex leaves out of
+ * its history. One event each, at that time.
+ */
+export function viewedOutsideHistory(events: WatchEvent[], viewed: { kind: 'movie' | 'episode', key: string, title: string, parent?: string, lastViewedAt?: number }[]): WatchEvent[] {
+  const out: WatchEvent[] = []
+  for (const v of viewed) {
+    if (!v.lastViewedAt || !v.key || !v.title) continue
+    if (events.some(e => e.key === v.key && Math.abs(e.viewedAt - v.lastViewedAt!) < VIEWING_GAP)) continue
+    out.push({ kind: v.kind, key: v.key, title: v.title, parent: v.parent, viewedAt: v.lastViewedAt })
+  }
+  return out
+}
+
 /** A reaction line read back from a note: "2026-10-16 · 🩷 · moved, happy · words". */
 export interface ReactionEvent {
   path: string
