@@ -163,7 +163,7 @@ export function localDay(at: number): string {
 }
 const dayIn = (day: string, p: Period) => {
   const [y, m, d] = day.split('-').map(Number)
-  return inPeriod(seconds(new Date(y, m - 1, d, 12)), p)
+  return inPeriod(seconds(new Date(y, m - 1, d)), p)
 }
 
 /** Most first, then alphabetically, at most `limit`. */

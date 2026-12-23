@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.0.234] - 2026-12-23
+
+- The Habits tab's heading says which week it measures, Monday to Sunday ("Habits: Dec 21 – 27, 2026").
+- A book or game linked in today's daily note counts in this week (and month) from the start of the day; before, it only counted from noon.
+
 ## [0.0.233] - 2026-12-23
 
 - Insights and Habits now also count movies and episodes that Plex's libraries say you watched but that aren't in Plex's watch history (such as ones marked as watched by hand), dated when Plex says they were last watched.

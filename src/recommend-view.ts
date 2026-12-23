@@ -616,10 +616,16 @@ export class RecommendView extends ItemView {
 
   /** Habits: this week next to the weeks before, the year by month, and where things stand. Numbers only. */
   private pmnHabits(el: HTMLElement): void {
-    this.cards.header(el, 'Habits', '')
-    if (this.pmnHistoryState) el.createDiv({ cls: 'pmn-dash-note', text: this.pmnHistoryState })
     const now = new Date()
     const { thisWeek, lastWeek, weekBefore } = weeks(now)
+    // The week measured, Monday to Sunday: "Habits: Dec 21 – 27, 2026".
+    const monday = new Date(thisWeek.from * 1000)
+    const sunday = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 6)
+    const month = (d: Date) => d.toLocaleDateString('en', { month: 'short' })
+    const from = `${month(monday)} ${monday.getDate()}${monday.getFullYear() !== sunday.getFullYear() ? `, ${monday.getFullYear()}` : ''}`
+    const to = `${monday.getMonth() === sunday.getMonth() ? '' : `${month(sunday)} `}${sunday.getDate()}, ${sunday.getFullYear()}`
+    this.cards.header(el, `Habits: ${from} – ${to}`, 'This week runs Monday to Sunday.')
+    if (this.pmnHistoryState) el.createDiv({ cls: 'pmn-dash-note', text: this.pmnHistoryState })
     const events = this.pmnHistory?.events ?? []
     const days = this.cards.days()
     const lengths = this.pmnLengths ?? new Map<string, number>()
