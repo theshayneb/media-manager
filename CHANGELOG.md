@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.0.235] - 2026-12-23
+
+- Book ratings count again on the dashboard (Recommendations' "loved" count and suggestions, and Worth a few words). The Books library has no rating property of its own, so book notes' ratings were never read; they're now read from the property your other libraries keep your rating in, or Rating, in any case.
+
 ## [0.0.234] - 2026-12-23
 
 - The Habits tab's heading says which week it measures, Monday to Sunday ("Habits: Dec 21 – 27, 2026").

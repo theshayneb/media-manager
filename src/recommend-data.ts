@@ -29,7 +29,11 @@ export function noteEntries(app: App, settings: PlexNotesSettings): (RecEntry & 
     const of = (sources: FieldSource[]) => lib.properties.filter(m => sources.includes(m.source) && m.name.trim()).map(m => m.name.trim())
     const genreProps = of(GENRE_SOURCES)
     const peopleProps = of(PEOPLE_SOURCES)
-    const ratingProps = lib.properties.filter(m => RATING_SOURCES.includes(m.source) && m.name.trim())
+    const own = lib.properties.filter(m => RATING_SOURCES.includes(m.source) && m.name.trim())
+    // A library with no rating of its own (Books: Open Library has none of yours) uses the property
+    // the other libraries keep your rating in, else Rating, as reactions do.
+    const borrowed = Object.values(settings.libraries).flatMap(l => l.properties).filter(m => m.source === 'userRatingEmoji' && m.name.trim())
+    const ratingProps = own.length ? own : [...borrowed, { name: 'Rating', source: 'userRatingEmoji' as FieldSource }]
     const statusProps = of(['status'])
     const links = linkPropertyNames(lib.properties)
     for (const file of files) {
@@ -41,7 +45,9 @@ export function noteEntries(app: App, settings: PlexNotesSettings): (RecEntry & 
       // What you said to skip or ignore in syncs and checks isn't counted or suggested either.
       if (settings.unmatchedIgnored.includes(file.path) || (noteKey && noteKey in settings.ignored)) continue
       const scale = settings.allRatingsInStars || settings.ratingsReviewed[noteKey] ? 'stars' : kind === 'music' ? 'plain' : 'emoji'
-      const level = ratingProps.map(m => noteStars(fm[m.name.trim()], m.source === 'userRating' ? 'stars' : scale)).find(l => l !== null) ?? null
+      // Any case, as the note may spell it ("rating", "Rating").
+      const valueOf = (name: string): unknown => fm[Object.keys(fm).find(key => key.toLowerCase() === name.toLowerCase()) ?? name]
+      const level = ratingProps.map(m => noteStars(valueOf(m.name.trim()), m.source === 'userRating' ? 'stars' : scale)).find(l => l !== null) ?? null
       const unwatched = lib.values.unwatched.trim().toLowerCase()
       const unseen = statusProps.some(name => typeof fm[name] === 'string' && fm[name].trim().toLowerCase() === unwatched)
       // Started, finished or given up on: never suggested; marked to revisit: suggested even if rated.

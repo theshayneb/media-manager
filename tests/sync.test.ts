@@ -2736,6 +2736,20 @@ describe('recommendation data from Plex', () => {
 })
 
 describe('recommendation data', () => {
+  it('reads book ratings through the rating property other libraries use, though Books has none', async () => {
+    const { noteEntries } = await import('../src/recommend-data')
+    const { app } = makeApp({
+      'Media/Books/Dune by Frank Herbert (1965).md': { 'my rating': '🩷' },
+      'Media/Books/Emma by Jane Austen (1815).md': { Rating: '⭐⭐⭐⭐' },
+    })
+    const settings = settingsWith({})
+    settings.libraries = {
+      1: { ...newLibrary('Movies', 'movie', 'movie'), properties: [{ name: 'My rating', source: 'userRatingEmoji' }] },
+      books: { ...newLibrary('Books', 'book', 'book'), properties: [] },
+    }
+    expect(noteEntries(app as never, settings).map(e => e.level)).toEqual([5, 4])
+  })
+
   it('reads ratings (old and new scales), statuses, genres and people from notes', async () => {
     const { noteEntries } = await import('../src/recommend-data')
     const { app } = makeApp({
