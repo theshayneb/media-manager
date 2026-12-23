@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.0.231] - 2026-12-23
+
+- The media dashboard keeps its counts up to date: it read Plex's watch history only once, when it was opened, so a dashboard left open showed nothing watched since (Habits said 0 this week). It now reads the history again when you come back to it, when you switch tabs, and every 10 minutes while it's showing.
+
 ## [0.0.230] - 2026-12-22
 
 - "Apply to all the rest" and "Apply to the rest of this group" now carry your locks over: a property you lock ("never for this note") on the note you answer is locked, and left unchanged, on every note those buttons cover too. Before, it was locked on that one note only and the rest were changed.

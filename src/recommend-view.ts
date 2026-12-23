@@ -33,6 +33,9 @@ const GROUP_TITLES: Record<RecGroup, string> = {
  * The recommendations dashboard: what you haven't rated or watched yet that's most like what you
  * rated ⭐⭐⭐⭐ or 🩷, per kind of media, from your notes and from Plex and Steam items with no note.
  */
+/** How long Plex's watch history, once read, is used before it's read again (ms). */
+const HISTORY_KEPT = 10 * 60 * 1000
+
 export class RecommendView extends ItemView {
   // "pmn" prefix: avoid clashing with undocumented members of Obsidian's own class.
   /** Plex and Steam items with no note yet, once looked up (null: not yet). */
@@ -59,7 +62,7 @@ export class RecommendView extends ItemView {
   private pmnRevisitPicks: PlexItem[] | null = null
   private pmnTab: Tab = 'insights'
   /** Plex's watch history from `since` on, once read, with each movie's and show's note. */
-  private pmnHistory: { since: number, events: WatchEvent[], notes: Map<string, TFile> } | null = null
+  private pmnHistory: { since: number, readAt: number, events: WatchEvent[], notes: Map<string, TFile> } | null = null
   private pmnHistoryState: string | null = null
   private pmnSpan: 'month' | 'year' = 'month'
   private pmnWhen = new Date()
@@ -91,6 +94,13 @@ export class RecommendView extends ItemView {
         this.pmnRender()
       }, 500)
     }))
+    // Coming back to the dashboard: what was watched since it was last read is read in.
+    this.registerEvent(this.app.workspace.on('active-leaf-change', leaf => {
+      if (leaf === this.leaf) void this.pmnLoadTab()
+    }))
+    this.registerInterval(window.setInterval(() => {
+      if (document.visibilityState === 'visible' && this.containerEl.isShown()) void this.pmnLoadTab()
+    }, HISTORY_KEPT))
     this.pmnRender()
     await this.pmnLoadTab()
   }
@@ -101,8 +111,8 @@ export class RecommendView extends ItemView {
     if (this.pmnTab === 'insights') await this.pmnReadHistory(this.pmnPeriod().from - 365 * 86400)
     if (this.pmnTab === 'habits') {
       // The year so far, and the two weeks before this one (which can reach back into last year).
-      await this.pmnReadHistory(Math.min(monthsSoFar(new Date())[0].from, weeks(new Date()).weekBefore.from))
-      await this.pmnReadLengths()
+      const read = await this.pmnReadHistory(Math.min(monthsSoFar(new Date())[0].from, weeks(new Date()).weekBefore.from))
+      if (read || !this.pmnLengths) await this.pmnReadLengths()
     }
     if (this.pmnTab === 'insights' && !this.pmnFinished) {
       try {
@@ -120,19 +130,23 @@ export class RecommendView extends ItemView {
   }
 
   /** Reads Plex's watch history back to `since` (unless already read that far). */
-  private async pmnReadHistory(since: number, again = false): Promise<void> {
-    if (!again && this.pmnHistory && this.pmnHistory.since <= since) return
-    if (this.pmnHistoryState === 'Reading your Plex history…') return
+  private async pmnReadHistory(since: number, again = false): Promise<boolean> {
+    // Read again once it's older than HISTORY_KEPT: the dashboard often stays open for days, and
+    // what you watched since it was read wasn't counted (Habits showed 0 for this week).
+    const fresh = this.pmnHistory && Date.now() - this.pmnHistory.readAt < HISTORY_KEPT
+    if (!again && fresh && this.pmnHistory!.since <= since) return false
+    if (this.pmnHistoryState === 'Reading your Plex history…') return false
     this.pmnHistoryState = 'Reading your Plex history…'
     this.pmnRender()
     try {
       const { events, notes } = await new PlexSync(this.app, this.pmnPlugin.settings, () => this.pmnPlugin.saveSettings()).watchHistory(since)
-      this.pmnHistory = { since, events, notes }
+      this.pmnHistory = { since, readAt: Date.now(), events, notes }
       this.pmnHistoryState = null
     } catch (err) {
       this.pmnHistoryState = `Plex's history couldn't be read: ${errorMessage(err)}`
     }
     this.pmnRender()
+    return true
   }
 
   /** Looks up how long this and last week's movies and episodes are, for the hours. */
