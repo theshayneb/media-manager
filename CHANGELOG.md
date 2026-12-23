@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.0.232] - 2026-12-23
+
+- "Just finished" (the check-in's "How was it?" step) now finds movies you marked as watched by hand in Plex, which Plex's watch history leaves out, by asking each movie library what was last watched in the past two weeks.
+- It also finds a movie's note by its name ("Title" or "Title (Year)") when the note has no Plex link, as notes added from IMDb don't.
+- A finished movie or show now also asks for its Notes (your overall take), like a finished game.
+
 ## [0.0.231] - 2026-12-23
 
 - The media dashboard keeps its counts up to date: it read Plex's watch history only once, when it was opened, so a dashboard left open showed nothing watched since (Habits said 0 this week). It now reads the history again when you come back to it, when you switch tabs, and every 10 minutes while it's showing.

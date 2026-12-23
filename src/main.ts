@@ -757,7 +757,9 @@ export default class PlexMediaNotesPlugin extends Plugin {
     if (!(file instanceof TFile)) return 'never'
     // A day you played a game: how long, and no rating unless you finished it that day.
     // Finished (in a completed or abandoned Steam collection): a rating and the game's overall Notes too.
-    const game = item.kind === 'game' && (item.played !== undefined || item.status) ? { played: item.played, askRating: Boolean(item.status), askNotes: Boolean(item.status) } : undefined
+    // A finished movie or show asks for its Notes (your overall take) too, like a finished game.
+    const game = item.kind === 'game' && (item.played !== undefined || item.status) ? { played: item.played, askRating: Boolean(item.status), askNotes: Boolean(item.status) }
+      : item.kind === 'movie' || (item.kind === 'show' && !item.episodes) ? { askRating: true, askNotes: true } : undefined
     const answer = await this.reactTo(file, moment.unix(item.viewedAt).format('YYYY-MM-DD'), true, game)
     if (answer !== 'later') await new PlexSync(this.app, this.settings, () => this.saveSettings()).setFinishedDone(item)
     return answer

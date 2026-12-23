@@ -87,6 +87,15 @@ export class PlexClient {
   }
 
   /**
+   * The movies (or shows) in a library last watched since `since` (seconds): also those marked as
+   * watched by hand, which the watch history leaves out.
+   */
+  async viewedSince(libraryKey: string, since: number, type: 1 | 2 = 1): Promise<PlexItem[]> {
+    const page = await this.get(`/library/sections/${encodeURIComponent(libraryKey)}/all?type=${type}&lastViewedAt%3E%3E=${since}`)
+    return (page.Metadata ?? []).filter(item => (item.lastViewedAt ?? 0) >= since)
+  }
+
+  /**
    * Plex's watch history from `since` (seconds since 1970) on, newest first, read in pages until
    * older entries.
    */

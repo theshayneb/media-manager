@@ -1955,6 +1955,22 @@ describe('PlexSync', () => {
     expect((await sync.finishedItems()).map(i => [i.title, i.kind, i.episodes])).toEqual([['Fargo (2014)', 'show', 'S01E01 – Pilot, S01E02 – Two']])
   })
 
+  it('lists a movie marked as watched by hand, found by its name when its note has no Plex link', async () => {
+    const at = Math.floor(Date.now() / 1000) - 3600
+    const { app } = makeApp({ 'Media/Movies/Wicker (2024).md': { Link: 'https://www.imdb.com/title/tt1/' } })
+    const settings = settingsWith({})
+    settings.libraries = { 1: newLibrary('Movies', 'movie', 'movie') }
+    settings.reactToEpisodes = false
+    responses.set('/status/sessions/history/all', { MediaContainer: { Metadata: [] } })
+    responses.set('/library/sections/1/all', { MediaContainer: { Metadata: [
+      { ratingKey: '9', type: 'movie', title: 'Wicker', year: 2024, lastViewedAt: at },
+      { ratingKey: '2', type: 'movie', title: 'Heat', year: 1995, lastViewedAt: at - 60 * 86400 },
+    ] } })
+    const items = await new PlexSync(app as never, settings, () => Promise.resolve()).finishedItems()
+    expect(items.map(i => [i.title, i.kind, i.key])).toEqual([['Wicker (2024)', 'movie', '9']])
+    expect(requested.some(u => u.includes('/library/sections/1/all?type=1&lastViewedAt%3E%3E='))).toBe(true)
+  })
+
   it('lists movies and fully watched shows you finished, to react to, and adds a reaction to the note', async () => {
     const at = Math.floor(Date.now() / 1000) - 3600
     const { app, frontmatter } = makeApp({

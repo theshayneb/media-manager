@@ -1416,13 +1416,19 @@ export class PlexSync {
    * movie is left out: set to "Skip every time" (by key, or by name in its kind of library), or its
    * note ignored as unmatched.
    */
-  private watchNotes(): { notes: Map<string, TFile>, ignoredShow: (key: string, title: string) => boolean, ignoredMovie: (key: string, title: string) => boolean } {
+  private watchNotes(): { notes: Map<string, TFile>, byName: (title: string, year: number | undefined, targets: string[]) => TFile | undefined, ignoredShow: (key: string, title: string) => boolean, ignoredMovie: (key: string, title: string) => boolean } {
     const notes = new Map<string, TFile>()
+    // A note with no Plex link is found by its name: "Title" or "Title (Year)", in that kind's folders.
+    const named = new Map<string, { file: TFile, target: string }[]>()
     const video = Object.values(this.settings.libraries).filter(lib => lib.target === 'tv' || lib.target === 'movie' || lib.target === 'documentary')
     const linkNames = [...new Set(video.flatMap(lib => linkPropertyNames(lib.properties)))]
     const folders = video.map(lib => normalizePath(lib.folder))
     for (const file of this.app.vault.getMarkdownFiles()) {
       if (!folders.some(f => file.path.startsWith(`${f}/`))) continue
+      for (const lib of video.filter(l => file.path.startsWith(`${normalizePath(l.folder)}/`))) {
+        const name = file.basename.toLowerCase()
+        named.set(name, [...named.get(name) ?? [], { file, target: lib.target }])
+      }
       const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {}
       for (const name of linkNames) {
         const key = ratingKeyFromLink(frontmatter[name])
@@ -1444,7 +1450,14 @@ export class PlexSync {
       const note = notes.get(key)
       return !!note && this.settings.unmatchedIgnored.includes(note.path)
     }
-    return { notes, ignoredShow: ignored(ignoredNames(['tv'])), ignoredMovie: ignored(ignoredNames(['movie', 'documentary'])) }
+    const byName = (title: string, year: number | undefined, targets: string[]): TFile | undefined => {
+      const pick = (name: string) => {
+        const found = [...new Set((named.get(name.toLowerCase()) ?? []).filter(n => targets.includes(n.target)).map(n => n.file))]
+        return found.length === 1 ? found[0] : undefined
+      }
+      return (year ? pick(`${title} (${year})`) : undefined) ?? pick(title)
+    }
+    return { notes, byName, ignoredShow: ignored(ignoredNames(['tv'])), ignoredMovie: ignored(ignoredNames(['movie', 'documentary'])) }
   }
 
   /**
@@ -1487,12 +1500,26 @@ export class PlexSync {
       }
     } else withoutPlex = true
     const plex = withoutPlex ? null : this.plex ?? new PlexClient(this.settings.serverUrl, this.settings.token)
-    const { notes, ignoredShow, ignoredMovie } = this.watchNotes()
+    const { notes, byName, ignoredShow, ignoredMovie } = this.watchNotes()
     const done = (key: string, at: number, note: TFile) => this.finishedDone(key, at, note)
     const out: Finished[] = []
-    for (const m of watchedMovies(history)) {
-      const note = notes.get(m.key)
-      if (!note || ignoredMovie(m.key, m.title) || done(m.key, m.viewedAt, note) || out.some(f => f.key === m.key)) continue
+    const movies = watchedMovies(history)
+    // Movies marked as watched by hand aren't in the history: Plex's libraries say when each was last watched.
+    if (plex) {
+      for (const lib of Object.entries(this.settings.libraries).filter(([key, l]) => /^\d+$/.test(key) && (l.target === 'movie' || l.target === 'documentary'))) {
+        try {
+          const viewed = await withTimeout(plex.viewedSince(lib[0], now - 14 * 86400), PLEX_CONNECT_WAIT, 'Plex didn\'t answer')
+          for (const item of viewed) {
+            if (!movies.some(m => m.key === item.ratingKey)) movies.push({ key: item.ratingKey, title: item.title, year: item.year, viewedAt: item.lastViewedAt ?? now })
+          }
+        } catch (err) {
+          console.warn(`Media Manager: reading what was last watched in ${lib[1].title} failed`, err)
+        }
+      }
+    }
+    for (const m of movies) {
+      const note = notes.get(m.key) ?? byName(m.title, m.year, ['movie', 'documentary'])
+      if (!note || ignoredMovie(m.key, m.title) || done(m.key, m.viewedAt, note) || out.some(f => f.key === m.key || f.path === note.path)) continue
       out.push({ key: m.key, title: note.basename, kind: 'movie', viewedAt: m.viewedAt, path: note.path })
     }
     const lastSeen = new Map<string, number>()
