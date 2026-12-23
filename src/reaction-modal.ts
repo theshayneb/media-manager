@@ -1,5 +1,5 @@
 import { App, Modal, moment, Setting } from 'obsidian'
-import { renderCheckInSteps } from './check-in-steps'
+import { flowTitle, renderCheckInSteps } from './check-in-steps'
 import { LinkSuggest, typingLink } from './link-suggest'
 import type { Finished, Reaction } from './reactions'
 
@@ -256,7 +256,7 @@ export class FinishedModal extends Modal {
   }
 
   onOpen(): void {
-    this.titleEl.setText('Just finished')
+    this.titleEl.setText(flowTitle() ?? 'Just finished')
     this.modalEl.addClass('pmn-reaction')
     this.pmnRender()
   }
@@ -271,19 +271,12 @@ export class FinishedModal extends Modal {
     contentEl.empty()
     this.modalEl.addClass('pmn-review')
     renderCheckInSteps(contentEl)
-    if (!this.pmnItems.length) {
-      contentEl.createEl('p', { cls: 'pmn-review-hint', text: 'Nothing waiting: you\'ve reacted to everything you finished lately.' })
-    } else {
-      contentEl.createDiv({ cls: 'pmn-review-hint', text: 'Movies, shows you watched (or finished), and games you moved into a Steam collection that finishes them, in the last two weeks.' })
-      const head = contentEl.createDiv('pmn-review-section')
-      head.createEl('h3', { text: 'To react to' })
-      const flow = head.createSpan('pmn-review-flow')
-      flow.createSpan({ cls: 'pmn-review-pill', text: 'Plex and Steam' })
-      flow.createSpan({ cls: 'pmn-review-arrow', text: '→' })
-      flow.createSpan({ cls: ['pmn-review-pill', 'is-obsidian'], text: 'Obsidian: Reactions, Feelings, Themes' })
-      const card = contentEl.createDiv('pmn-review-card')
+    const left = this.pmnItems.length
+    contentEl.createDiv({ cls: 'pmn-review-sub', text: left ? `${left} to react to` : 'Nothing waiting: you\'ve reacted to everything you finished lately' })
+    if (left) {
+      const scroll = contentEl.createDiv('pmn-review-scroll')
       for (const item of [...this.pmnItems]) {
-        const row = card.createDiv('pmn-finished-row')
+        const row = scroll.createDiv({ cls: ['pmn-review-card', 'pmn-finished-row'] })
         const text = row.createDiv('pmn-finished-text')
         text.createEl('strong', { text: item.title })
         if (item.kind === 'game') {
@@ -300,7 +293,7 @@ export class FinishedModal extends Modal {
         // "Not this one": set aside for good (a rewatch is asked about again).
         if (this.pmnSetAside) {
           const setAside = this.pmnSetAside
-          row.createEl('button', { text: 'Not this one' }).addEventListener('click', () => {
+          row.createEl('button', { text: 'Skip', attr: { 'aria-label': `Not this one: ${item.title} isn't asked about again` } }).addEventListener('click', () => {
             void setAside(item).then(() => {
               this.pmnItems.splice(this.pmnItems.indexOf(item), 1)
               this.pmnRender()
@@ -316,9 +309,9 @@ export class FinishedModal extends Modal {
       }
     }
     const foot = contentEl.createDiv('pmn-review-foot')
-    foot.createSpan({ cls: 'pmn-review-count', text: this.pmnItems.length ? 'Closing keeps them, to answer later.' : '' })
-    // Closing keeps them all, to answer later (they're asked about again at the next check-in).
-    if (this.pmnItems.length) foot.createEl('button', { text: 'Not now' }).addEventListener('click', () => this.close())
-    foot.createEl('button', { cls: 'mod-cta', text: 'Done' }).addEventListener('click', () => this.close())
+    foot.createSpan({ cls: 'pmn-review-count', text: left ? 'Later keeps them for next time' : '' })
+    // Later (or closing) keeps them all, to answer later (they're asked about again at the next check-in).
+    if (left) foot.createEl('button', { text: 'Later' }).addEventListener('click', () => this.close())
+    foot.createEl('button', { cls: 'mod-cta', text: flowTitle() === 'Daily check-in' ? 'Next' : 'Done' }).addEventListener('click', () => this.close())
   }
 }

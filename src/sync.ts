@@ -1,4 +1,5 @@
 import { App, moment, normalizePath, TFile, TFolder } from 'obsidian'
+import { stepTo } from './check-in-steps'
 import { withTimeout } from './timeout'
 import { FILE_NAME } from './check-modal'
 import { describeValue, editKind, parseEdit, type ApprovalLine, type ApprovalRequest, type UnchangedLine, type Approver, type OwnerChooser } from './approval-modal'
@@ -547,6 +548,9 @@ export class PlexSync {
       request = { ...request, lines }
     }
     if ((!this.settings.askBeforeChanges && !this.alwaysAsk) || !this.approve) return { excluded: new Set(locked), edits: {} }
+    // A sync's step bar moves on to Changes, then New notes (a check-in stays on Updates).
+    if (request.action === 'create') stepTo('New notes', request.total)
+    else for (const step of ['Changes', 'Updates']) stepTo(step, request.total)
     const remembered = this.approvedAll[request.action] ?? (request.groupKey ? this.approvedGroups.get(request.groupKey) : undefined)
     // "All the rest" leaves out what was unticked then, and anything that would start unticked here
     // (a link, status, rating or image of your own): those are never changed without being seen.

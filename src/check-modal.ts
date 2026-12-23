@@ -1,4 +1,5 @@
 import { App, Modal, Notice, Setting, TFile, ToggleComponent } from 'obsidian'
+import { renderCheckInSteps } from './check-in-steps'
 import { BOOKS_LIBRARY, type PlexNotesSettings } from './config'
 import { FIELD_SOURCES, UNCHECKED_SOURCES, type FieldSource } from './properties'
 import { compareTitles } from './notes'
@@ -64,18 +65,20 @@ const SLOW_SOURCES: FieldSource[] = ['hltbMain', 'hltbLink', 'durationMinutes', 
  * choices are remembered for next time.
  */
 export class SyncModal extends Modal {
-  constructor(app: App, private readonly pmnSettings: PlexNotesSettings, private readonly pmnStart: (libraries: string[], compare: Record<string, string[]>) => void) {
+  private pmnStarted = false
+
+  constructor(app: App, private readonly pmnSettings: PlexNotesSettings, private readonly pmnStart: (libraries: string[], compare: Record<string, string[]>) => void, private readonly pmnCancelled?: () => void) {
     super(app)
   }
 
   onOpen(): void {
     this.titleEl.setText('Sync with Plex and Steam')
     this.modalEl.addClass('pmn-sync')
+    this.modalEl.addClass('pmn-review')
     const { contentEl } = this
-    contentEl.createEl('p', {
-      cls: 'setting-item-description',
-      text: 'Makes notes for anything new and keeps play counts, ratings, statuses, lyrics and song tags up to date. Tick properties under a library to also compare its existing notes with the source; nothing ticked is a quick sync.',
-    })
+    renderCheckInSteps(contentEl)
+    contentEl.createDiv({ cls: 'pmn-review-sub', text: 'Choose what to sync' })
+    const scroll = contentEl.createDiv('pmn-review-scroll')
     const settings = this.pmnSettings
     const libraries = Object.entries(settings.libraries).filter(([, lib]) => lib.target !== 'skip')
     // Books are only compared, so they start switched off.
@@ -83,11 +86,13 @@ export class SyncModal extends Modal {
       ?? libraries.map(([key]) => key).filter(key => key !== BOOKS_LIBRARY))
     const compare = new Map<string, Set<string>>()
     const warning = createDiv({ cls: 'pmn-sync-warning' })
+    const chosenCount = createSpan({ cls: 'pmn-review-count' })
     const describeAll = () => {
       const on = libraries.filter(([key]) => switchedOn.has(key) && compare.get(key)!.size)
       const count = on.reduce((n, [key]) => n + compare.get(key)!.size, 0)
       warning.toggleClass('pmn-hidden', !on.length)
-      warning.setText(`Comparing ${count} propert${count === 1 ? 'y' : 'ies'} in ${on.length} librar${on.length === 1 ? 'y' : 'ies'}: every note in them is looked up one by one, so this sync takes longer. Each note gets one pop-up with its sync changes and its differences together.`)
+      warning.setText(`Comparing ${count} propert${count === 1 ? 'y' : 'ies'}: slower, as each note is looked up`)
+      chosenCount.setText(`${switchedOn.size} librar${switchedOn.size === 1 ? 'y' : 'ies'}`)
     }
     // Movies, TV shows and documentaries share one list (each property in the same place in all of
     // them, greyed where a library lacks it); music, games and books have their own.
@@ -101,9 +106,10 @@ export class SyncModal extends Modal {
       const picked = new Set((settings.syncCompare[key] ?? []).filter(name => properties.some(p => p.name === name)))
       compare.set(key, picked)
       const books = key === BOOKS_LIBRARY
-      const section = contentEl.createDiv('pmn-sync-library')
+      const section = scroll.createDiv({ cls: ['pmn-review-card', 'pmn-sync-library'] })
       const row = section.createDiv('pmn-sync-row')
-      const summary = createSpan({ cls: 'pmn-sync-summary' })
+      const name = row.createDiv({ cls: 'pmn-sync-name', text: lib.title })
+      const summary = name.createDiv({ cls: 'pmn-sync-summary' })
       new ToggleComponent(row).setValue(switchedOn.has(key)).setTooltip(books ? 'Compare book notes' : 'Sync this library').onChange(value => {
         if (value) switchedOn.add(key)
         else switchedOn.delete(key)
@@ -111,18 +117,15 @@ export class SyncModal extends Modal {
         describe()
         describeAll()
       })
-      const name = row.createDiv({ cls: 'pmn-sync-name', text: lib.title })
-      if (books) name.createSpan({ cls: 'pmn-sync-only', text: 'compare only' })
-      row.appendChild(summary)
       section.toggleClass('is-off', !switchedOn.has(key))
       const describe = () => {
         summary.empty()
         if (!switchedOn.has(key)) {
-          summary.setText('Off')
+          summary.setText(books ? 'Compare only · off' : 'Off')
           return
         }
         const names = properties.filter(p => picked.has(p.name)).map(p => p.name)
-        summary.setText(!names.length ? (books ? 'Nothing to compare' : 'Quick sync only') : names.length <= 3 ? `Compare: ${names.join(', ')}` : `Compare: ${names.length} properties`)
+        summary.setText((books ? 'Compare only · ' : '') + (!names.length ? (books ? 'nothing ticked' : 'Quick') : names.length <= 3 ? `Compare: ${names.join(', ')}` : `Compare: ${names.length} properties`))
         const slow = books ? 'Open Library' : lib.target === 'game' && properties.some(p => picked.has(p.name) && p.source && SLOW_SOURCES.includes(p.source)) ? 'HowLongToBeat' : null
         if (names.length && slow) summary.createSpan({ cls: 'pmn-sync-slow', text: ` · slow (${slow})` })
       }
@@ -132,7 +135,7 @@ export class SyncModal extends Modal {
         if (details.open) openInSync.add(key)
         else openInSync.delete(key)
       })
-      details.createEl('summary', { text: 'Also compare these properties' })
+      details.createEl('summary', { text: 'Compare properties' })
       const all = details.createDiv('pmn-sync-all')
       const boxes: HTMLInputElement[] = []
       const setAll = (value: boolean) => {
@@ -169,11 +172,12 @@ export class SyncModal extends Modal {
       }
       describe()
     }
-    contentEl.appendChild(warning)
+    scroll.appendChild(warning)
+    const foot = contentEl.createDiv('pmn-review-foot')
+    foot.appendChild(chosenCount)
     describeAll()
-    new Setting(contentEl)
-      .addButton(b => b.setButtonText('Cancel').onClick(() => this.close()))
-      .addButton(b => b.setButtonText('Sync').setCta().onClick(() => {
+    foot.createEl('button', { text: 'Cancel' }).addEventListener('click', () => this.close())
+    foot.createEl('button', { cls: 'mod-cta', text: 'Sync' }).addEventListener('click', () => {
         const keys = libraries.map(([key]) => key).filter(key => switchedOn.has(key))
         const chosen: Record<string, string[]> = {}
         for (const [key] of libraries) {
@@ -182,17 +186,19 @@ export class SyncModal extends Modal {
         }
         settings.syncLibraries = keys
         settings.syncCompare = chosen
+        this.pmnStarted = Boolean(keys.length)
         this.close()
         if (!keys.length) {
           new Notice('Nothing to sync: switch on at least one library')
           return
         }
         this.pmnStart(keys, Object.fromEntries(keys.filter(key => chosen[key].length).map(key => [key, chosen[key]])))
-      }))
+    })
   }
 
   onClose(): void {
     this.contentEl.empty()
+    if (!this.pmnStarted) this.pmnCancelled?.()
   }
 }
 

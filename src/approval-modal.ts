@@ -1,5 +1,5 @@
 import { App, FuzzySuggestModal, Menu, Modal, Setting, TFile, setIcon } from 'obsidian'
-import { renderCheckInSteps } from './check-in-steps'
+import { flowTitle, renderCheckInSteps } from './check-in-steps'
 import { LinkSuggest, typingLink } from './link-suggest'
 import { splitItems } from './link-text'
 import { matchValues, PropertyValueSuggest, vaultPropertyValues, type VaultValues } from './property-suggest'
@@ -121,195 +121,60 @@ export class ApprovalModal extends Modal {
   }
 
   onOpen(): void {
-    // A change to a note you have: the cards (since 0.0.194). A new note keeps its table.
+    // A change to a note you have: a card per property (since 0.0.194); a new note: one card (since 0.0.238).
     if (this.pmnRequest.action === 'change') {
       this.pmnReview()
       return
     }
-    const { action, path, lines, position, total } = this.pmnRequest
-    const create = action === 'create'
-    this.titleEl.setText(create ? 'Create this note?' : 'Change this note?')
-    this.modalEl.addClass('pmn-approval')
-    const { contentEl } = this
-    contentEl.createEl('p', { cls: 'setting-item-description', text: `${position} of ${total}` })
-    if (this.pmnRequest.group) contentEl.createEl('p', { cls: 'pmn-approval-group', text: this.pmnRequest.group })
-    contentEl.createEl('p').createEl('code', { text: path })
-    if (this.pmnRequest.note) contentEl.createEl('p', { cls: 'pmn-approval-note', text: this.pmnRequest.note })
-    contentEl.createEl('p', {
-      cls: 'setting-item-description',
-      text: create
-        ? 'A new note. Edit any value (× removes an item from a list), or untick a property to leave it empty.'
-        : 'Edit any new value (× removes an item from a list), or untick anything you don\'t want changed. The lock next to a line means never change that in this note.',
-    })
-
-    if (lines.some(line => line.key.startsWith('fix:'))) {
-      contentEl.createEl('p', {
-        cls: 'setting-item-description',
-        text: 'These values differ from the source\'s. Untick any you want to keep as they are (you won\'t be asked about them again); genres offered are the note\'s own that are in "Genres to keep", plus the source\'s.',
-      })
-    }
-    if (lines.some(line => line.key.startsWith('link:'))) {
-      contentEl.createEl('p', {
-        cls: 'setting-item-description',
-        text: 'The note has a link that doesn\'t point to this item, so its own link is offered. Untick it to keep yours (you won\'t be asked about it again).',
-      })
-    }
-
-    // A property more than one source has a value for is one row, with a column per source.
-    const intoNote = (line: ApprovalLine) => !create && (line.writesTo ?? 'This note') === 'This note' && Boolean(line.source)
-    const rows: ApprovalLine[][] = []
-    for (const line of lines) {
-      const same = intoNote(line) ? rows.find(r => intoNote(r[0]) && r[0].label === line.label) : undefined
-      if (same) same.push(line)
-      else rows.push([line])
-    }
-    const width = (row: ApprovalLine[]) => row.length + (row[0].also?.length ?? 0)
-    const columns = Math.max(1, ...rows.map(width))
-    const several = rows.filter(row => width(row) > 1).map(row => row[0].label)
-
-    const table = contentEl.createDiv('pmn-approval-scroll').createEl('table', { cls: columns > 1 ? ['pmn-approval-table', `pmn-approval-cols-${Math.min(columns, 3)}`] : 'pmn-approval-table' })
-    const head = table.createEl('thead').createEl('tr')
-    head.createEl('th')
-    head.createEl('th', { text: 'Property' })
-    if (!create) head.createEl('th', { text: 'Current' })
-    head.createEl('th', { text: create ? 'Value' : 'New', attr: { colspan: String(columns) } })
-    const body = table.createEl('tbody')
-    if (several.length) {
-      contentEl.insertBefore(createEl('p', {
-        cls: 'setting-item-description',
-        text: `${several.join(', ')}: more than one source has a value, each in its own column. Tick the one to write to the note.`,
-      }), table.parentElement)
-    }
-    for (const row of rows) {
-      const tr = body.createEl('tr')
-      const tickCell = tr.createEl('td', { cls: 'pmn-approval-tick' })
-      const { label, current, warn, writesTo } = row[0]
-      const nameCell = tr.createEl('td', { cls: create ? 'pmn-approval-name' : 'pmn-approval-name pmn-approval-changed', text: label })
-      if (writesTo && !create) nameCell.createDiv({ cls: 'pmn-approval-where', text: `Writes to: ${writesTo}` })
-      if (!create) cell(tr, current ?? null, 'pmn-approval-now', 'Current', warn)
-      const newLabel = create ? 'Value' : 'New'
-      const options: { box: HTMLInputElement, line: ApprovalLine, input: HTMLTextAreaElement | HTMLInputElement | null, td: HTMLElement }[] = []
-      const refresh = () => {
-        tr.toggleClass('pmn-approval-off', options.every(o => !o.box.checked))
-        for (const o of options) {
-          if (o.input) o.input.disabled = !o.box.checked
-          o.td.toggleClass('pmn-approval-off-option', !o.box.checked)
-          if (o.box.checked) this.pmnExcluded.delete(o.line.key)
-          else this.pmnExcluded.add(o.line.key)
-        }
-      }
-      const split = width(row) > 1
-      // Plex first, then the other sources by name.
-      const order = (source?: string) => `${source === 'Plex' ? 0 : 1}${source ?? ''}`
-      const cells: ({ line: ApprovalLine } | { other: NonNullable<ApprovalLine['also']>[number] })[] = [...row.map(line => ({ line })), ...(row[0].also ?? []).map(other => ({ other }))]
-      if (split) cells.sort((a, b) => order('line' in a ? a.line.source : a.other.source).localeCompare(order('line' in b ? b.line.source : b.other.source)))
-      for (const c of cells) {
-        if (!('line' in c)) {
-          const { other } = c
-          const td = tr.createEl('td', { cls: 'pmn-approval-new pmn-approval-also', attr: { 'data-label': other.source } })
-          td.createDiv({ cls: 'pmn-approval-source', text: other.source })
-          if (other.value === null) td.createEl('em', { cls: 'pmn-approval-empty', text: 'Empty' })
-          else td.createDiv({ text: other.value })
-          td.createDiv({ cls: 'pmn-approval-where', text: other.note })
-          continue
-        }
-        const { line } = c
-        const td = tr.createEl('td', { cls: 'pmn-approval-new', attr: { 'data-label': split ? line.source ?? newLabel : newLabel } })
-        if (!split && columns > 1) td.setAttr('colspan', String(columns))
-        let box: HTMLInputElement
-        if (split) {
-          // Each source's value in its own column, headed by its name with its own tick box.
-          const top = td.createEl('label', { cls: 'pmn-approval-source' })
-          box = top.createEl('input', { type: 'checkbox' })
-          top.createSpan({ text: line.source ?? '' })
-        } else {
-          box = tickCell.createEl('input', { type: 'checkbox' })
-        }
-        box.checked = !line.unticked
-        box.disabled = Boolean(line.required)
-        const option = { box, line, input: this.pmnValue(td, line), td }
-        options.push(option)
-        if (!split && line.source) td.createDiv({ cls: 'pmn-approval-where', text: `From: ${line.source}` })
-        box.addEventListener('change', () => {
-          // One source's value at a time: ticking one unticks the others.
-          if (box.checked && split) for (const o of options) if (o !== option) o.box.checked = false
-          refresh()
-        })
-      }
-      refresh()
-      // "Never for this note": unticked now, and never offered for this note again.
-      if (!create) {
-        const lock = tickCell.createEl('button', { cls: 'pmn-approval-lock clickable-icon', attr: { 'aria-label': `Never change ${label} in this note` } })
-        setIcon(lock, 'lock-open')
-        lock.addEventListener('click', evt => {
-          evt.preventDefault()
-          const locking = !this.pmnLocked.has(label)
-          if (locking) this.pmnLocked.add(label)
-          else this.pmnLocked.delete(label)
-          setIcon(lock, locking ? 'lock' : 'lock-open')
-          lock.toggleClass('is-active', locking)
-          lock.setAttr('aria-label', locking ? `Never change ${label} in this note (undo)` : `Never change ${label} in this note`)
-          for (const o of options) {
-            o.box.checked = !locking && !o.line.unticked
-            o.box.disabled = locking || Boolean(o.line.required)
-          }
-          refresh()
-        })
-      }
-    }
-
-    // The rest of the note: nothing changes unless you edit it here.
-    for (const { label, value, warn, key, edit, items } of this.pmnRequest.unchanged ?? []) {
-      const row = body.createEl('tr', { cls: 'pmn-approval-same' })
-      row.createEl('td')
-      const name = row.createEl('td', { cls: 'pmn-approval-name', text: label })
-      cell(row, value, 'pmn-approval-now', 'Current', warn)
-      const newCell = row.createEl('td', { cls: 'pmn-approval-new', attr: { 'data-label': 'New', colspan: String(columns) } })
-      if (!key || !edit) {
-        newCell.addClass('pmn-approval-empty')
-        newCell.setText('No change')
-        continue
-      }
-      // Edited, it's a change like the others: bold, in the accent colour.
-      const mark = () => name.toggleClass('pmn-approval-changed', key in this.pmnEdits)
-      if (edit === 'list') {
-        this.pmnListEditor(newCell, key, items ?? [], mark, label)
-        continue
-      }
-      const original = value ?? ''
-      const field = this.pmnTextField(newCell, label, original, edit, key === 'own-file')
-      field.addEventListener('input', () => {
-        if (field.value === original) delete this.pmnEdits[key]
-        else this.pmnEdits[key] = field.value
-        mark()
-      })
-    }
-
-    const buttons = new Setting(contentEl)
-      .addButton(b => b.setButtonText(create ? 'Create' : 'Apply').setCta().onClick(() => this.pmnDecide('apply')))
-      .addButton(b => b.setButtonText('Skip').onClick(() => this.pmnDecide('skip')))
-    if (create) {
-      buttons.addButton(b => b.setButtonText('Use an existing note…')
-        .setTooltip('Fill in a note you already have for this instead, and match it from now on')
-        .onClick(() => new NotePickerModal(this.app, file => {
-          this.pmnMergeWith = file.path
-          this.pmnDecide('merge')
-        }).open()))
-    }
-    if (this.pmnRequest.groupKey && this.pmnRequest.groupLeft) {
-      buttons.addButton(b => b.setButtonText(`Apply to the rest of this group (${this.pmnRequest.groupLeft})`)
-        .setTooltip('Every note left in this group (same library, same properties changing), with the same lines unticked')
-        .onClick(() => this.pmnDecide('group')))
-    }
-    buttons
-      .addButton(b => b.setButtonText('Skip every time')
-        .setTooltip('Never create or change a note for this item; undo in settings')
-        .onClick(() => this.pmnDecide('ignore')))
-      .addButton(b => b.setButtonText(create ? 'Create all the rest' : 'Apply to all the rest')
-        .setTooltip('With the same lines unticked')
-        .onClick(() => this.pmnDecide('all')))
-      .addButton(b => b.setButtonText('Stop').setWarning().onClick(() => this.pmnDecide('stop')))
+    this.pmnCreate()
   }
+
+  /**
+   * A new note: one card with each property as a row, ticked (untick to leave it empty), its value
+   * editable; then the shared footer and Create.
+   */
+  private pmnCreate(): void {
+    const { path, lines, position, total, note } = this.pmnRequest
+    this.modalEl.addClass('pmn-review')
+    this.titleEl.setText(flowTitle() ?? 'Create this note?')
+    const { contentEl } = this
+    renderCheckInSteps(contentEl)
+    const folder = path.split('/').slice(0, -1).join('/')
+    contentEl.createDiv({ cls: 'pmn-review-sub', text: `New note ${position} of ${total}${folder ? ` · ${folder}` : ''}` })
+    if (note) contentEl.createEl('p', { cls: 'pmn-approval-note', text: note })
+    const scroll = contentEl.createDiv('pmn-review-scroll')
+    const card = scroll.createDiv({ cls: ['pmn-review-card', 'pmn-review-new'] })
+    const head = card.createDiv('pmn-review-head')
+    head.createSpan({ cls: 'pmn-review-prop', text: path.split('/').pop()!.replace(/\.md$/, '') })
+    const sources = [...new Set(lines.map(l => l.source).filter((source): source is string => Boolean(source) && !source!.startsWith('You')))]
+    if (sources.length) pills(head.createSpan('pmn-review-flow'), sources.join(', '), 'Obsidian')
+    for (const line of lines) {
+      const row = card.createDiv('pmn-review-new-row')
+      const box = row.createEl('input', { type: 'checkbox', attr: { 'aria-label': `Write ${line.label}` } })
+      box.checked = !line.unticked
+      box.disabled = Boolean(line.required)
+      row.createSpan({ cls: 'pmn-review-rest-name', text: line.label })
+      const valueEl = row.createDiv('pmn-review-new-value')
+      const field = this.pmnValue(valueEl, line)
+      const refresh = () => {
+        if (field) field.disabled = !box.checked
+        row.toggleClass('is-off', !box.checked)
+        if (box.checked) this.pmnExcluded.delete(line.key)
+        else this.pmnExcluded.add(line.key)
+        this.pmnCounted()
+      }
+      box.addEventListener('change', refresh)
+      refresh()
+    }
+    const foot = this.pmnFoot('create')
+    this.pmnApply = foot.createEl('button', { cls: 'mod-cta', text: 'Create' })
+    this.pmnApply.addEventListener('click', () => this.pmnDecide('apply'))
+    this.pmnCreating = true
+    this.pmnCounted()
+  }
+
+  /** A new note's pop-up: its main button always says Create. */
+  private pmnCreating = false
 
   /** The count on the Apply button, kept current as choices change. */
   private pmnApply: HTMLButtonElement | null = null
@@ -322,40 +187,35 @@ export class ApprovalModal extends Modal {
    * values in `edits`, locks in `locked`.
    */
   private pmnReview(): void {
-    const { path, lines, position, total, group, note } = this.pmnRequest
+    const { path, lines, position, total, note } = this.pmnRequest
     this.modalEl.addClass('pmn-review')
+    this.titleEl.setText(flowTitle() ?? 'Change this note?')
     const { contentEl } = this
     renderCheckInSteps(contentEl)
-    const name = path.split('/').pop()!.replace(/\.md$/, '')
-    const top = contentEl.createDiv('pmn-review-top')
-    top.createEl('h2', { text: name })
-    if (group) top.createSpan({ cls: 'pmn-review-chip', text: group })
-    else top.createSpan({ cls: 'pmn-review-chip', text: `${position} of ${total}` })
-    const where = contentEl.createDiv('pmn-review-where')
-    where.createSpan({ text: `${path.split('/').slice(0, -1).join('/')} · ` })
-    where.createEl('a', { text: 'Open note', href: '#' }).addEventListener('click', evt => {
+    // One line: the note (a link to open it), where it is in the run, and how many changes.
+    const sub = contentEl.createDiv('pmn-review-sub')
+    sub.createEl('a', { cls: 'pmn-review-name', text: path.split('/').pop()!.replace(/\.md$/, ''), href: '#', attr: { 'aria-label': `Open ${path}` } }).addEventListener('click', evt => {
       evt.preventDefault()
       void this.app.workspace.openLinkText(path, '', true)
     })
+    sub.createSpan({ text: ` · note ${position} of ${total}` })
+    this.pmnSubCount = sub.createSpan()
     if (note) contentEl.createEl('p', { cls: 'pmn-approval-note', text: note })
-    contentEl.createDiv({ cls: 'pmn-review-hint', text: 'Each card says where a value comes from → where it\'s written. Pick what you want; anything you leave as it is isn\'t asked about again while both sides stay the same.' })
 
     // Lines start ticked or not as the sync planned them.
     for (const line of lines) if (line.unticked) this.pmnExcluded.add(line.key)
 
     const isTags = (line: ApprovalLine) => line.label.trim().toLowerCase() === 'tags'
     const kept = (line: ApprovalLine) => /^(update:|count:|add:|rename$|rescale:|why$)/.test(line.key)
-    const sections: [string, string, ApprovalLine[]][] = [
-      ['Kept up to date', 'routine sync updates', lines.filter(l => !isTags(l) && kept(l))],
-      ['Differences found', 'from comparing; pick what you want', lines.filter(l => !isTags(l) && !kept(l))],
-      ['Tags', 'your note\'s tags and its source\'s', lines.filter(isTags)],
+    // One list of cards: routine updates first, then differences found, then tags.
+    const sections: [string, ApprovalLine[]][] = [
+      ['Kept up to date', lines.filter(l => !isTags(l) && kept(l))],
+      ['Differences found', lines.filter(l => !isTags(l) && !kept(l))],
+      ['Tags', lines.filter(isTags)],
     ]
     const scroll = contentEl.createDiv('pmn-review-scroll')
-    for (const [title, hint, sectionLines] of sections) {
+    for (const [title, sectionLines] of sections) {
       if (!sectionLines.length) continue
-      const head = scroll.createDiv('pmn-review-section')
-      head.createEl('h3', { text: title })
-      head.createSpan({ cls: 'pmn-review-section-hint', text: title === 'Tags' && sectionLines.some(l => l.key.startsWith('file:')) ? 'Obsidian\'s tags and the mp3\'s' : hint })
       // One card per property.
       const byLabel = new Map<string, ApprovalLine[]>()
       for (const line of sectionLines) byLabel.set(line.label, [...byLabel.get(line.label) ?? [], line])
@@ -368,31 +228,51 @@ export class ApprovalModal extends Modal {
     }
     this.pmnRestOfNote(scroll)
 
-    const foot = contentEl.createDiv('pmn-review-foot')
-    this.pmnCount = foot.createSpan({ cls: 'pmn-review-count' })
-    foot.createEl('button', { text: 'Skip' }).addEventListener('click', () => this.pmnDecide('skip'))
-    const more = foot.createEl('button', { text: 'More ▾' })
-    more.addEventListener('click', evt => {
-      const menu = new Menu()
-      if (this.pmnRequest.groupKey && this.pmnRequest.groupLeft) {
-        menu.addItem(item => item.setTitle(`Apply to the ${this.pmnRequest.groupLeft} left like this`).onClick(() => this.pmnDecide('group')))
-      }
-      menu.addItem(item => item.setTitle('Apply to every note left').onClick(() => this.pmnDecide('all')))
-      menu.addItem(item => item.setTitle('Skip this one every time').onClick(() => this.pmnDecide('ignore')))
-      menu.addItem(item => item.setTitle('Stop').setWarning(true).onClick(() => this.pmnDecide('stop')))
-      menu.showAtMouseEvent(evt)
-    })
+    const foot = this.pmnFoot('change')
     this.pmnApply = foot.createEl('button', { cls: 'mod-cta' })
     this.pmnApply.addEventListener('click', () => this.pmnDecide('apply'))
     this.pmnCounted()
   }
 
-  /** "Apply 3 changes": how many lines are chosen, and edits to the rest of the note. */
+  /**
+   * The footer every pop-up of a check-in or sync shares: the count, Later (asked again next time),
+   * Skip (never asked about again), ⋯ for the rarer choices, then the main button (added by the caller).
+   */
+  private pmnFoot(action: 'create' | 'change'): HTMLElement {
+    const foot = this.contentEl.createDiv('pmn-review-foot')
+    this.pmnCount = foot.createSpan({ cls: 'pmn-review-count' })
+    foot.createEl('button', { text: 'Later', attr: { 'aria-label': 'Leave it for now: asked again next time' } }).addEventListener('click', () => this.pmnDecide('skip'))
+    foot.createEl('button', { text: 'Skip', attr: { 'aria-label': 'Never ask about this one again (undo in settings)' } }).addEventListener('click', () => this.pmnDecide('ignore'))
+    if (action === 'create') {
+      foot.createEl('button', { text: 'Use a note…', attr: { 'aria-label': 'Fill in a note you already have for this instead, and match it from now on' } })
+        .addEventListener('click', () => new NotePickerModal(this.app, file => {
+          this.pmnMergeWith = file.path
+          this.pmnDecide('merge')
+        }).open())
+    }
+    const more = foot.createEl('button', { text: '⋯', attr: { 'aria-label': 'More choices' } })
+    more.addEventListener('click', evt => {
+      const menu = new Menu()
+      const { groupKey, groupLeft } = this.pmnRequest
+      if (groupKey && groupLeft) menu.addItem(item => item.setTitle(`Apply to the ${groupLeft} left like this`).onClick(() => this.pmnDecide('group')))
+      menu.addItem(item => item.setTitle(action === 'create' ? 'Create all the rest' : 'Apply to every note left').onClick(() => this.pmnDecide('all')))
+      menu.addItem(item => item.setTitle('Stop').setWarning(true).onClick(() => this.pmnDecide('stop')))
+      menu.showAtMouseEvent(evt)
+    })
+    return foot
+  }
+
+  /** The sub line's change count for a change pop-up. */
+  private pmnSubCount: HTMLElement | null = null
+
+  /** "Apply 3": how many lines are chosen, and edits to the rest of the note. */
   private pmnCounted(): void {
     const chosen = this.pmnRequest.lines.filter(l => !this.pmnExcluded.has(l.key)).length
       + Object.keys(this.pmnEdits).filter(key => key.startsWith('own')).length
-    this.pmnCount?.setText(`${chosen} change${chosen === 1 ? '' : 's'} chosen`)
-    this.pmnApply?.setText(chosen ? `Apply ${chosen} change${chosen === 1 ? '' : 's'}` : 'Done')
+    const all = this.pmnRequest.lines.length
+    this.pmnCount?.setText(`${chosen} of ${all} ticked`)
+    this.pmnSubCount?.setText(` · ${all} change${all === 1 ? '' : 's'}`)
+    if (!this.pmnCreating) this.pmnApply?.setText(chosen ? `Apply ${chosen}` : 'Done')
   }
 
   private pmnInclude(line: ApprovalLine, on: boolean): void {
@@ -682,7 +562,7 @@ export class ApprovalModal extends Modal {
     const rest = this.pmnRequest.unchanged ?? []
     if (!rest.length) return
     const details = parent.createEl('details', { cls: 'pmn-review-rest' })
-    details.createEl('summary', { text: `Nothing to change in the rest of this note: ${rest.length} propert${rest.length === 1 ? 'y' : 'ies'} (open to edit)` })
+    details.createEl('summary', { text: `Rest of note (${rest.length} propert${rest.length === 1 ? 'y' : 'ies'})` })
     for (const { label, value, warn, key, edit, items } of rest) {
       const row = details.createDiv('pmn-review-rest-row')
       const name = row.createDiv({ cls: 'pmn-review-rest-name', text: label })
@@ -933,17 +813,6 @@ function pills(el: HTMLElement, from: string, to: string): void {
   pill(from)
   el.createSpan({ cls: 'pmn-review-arrow', text: '→' })
   pill(to)
-}
-
-/** A table cell showing a value, or "empty" in italics. */
-function cell(row: HTMLElement, value: string | null, cls: string, label: string, warn?: string): void {
-  const td = row.createEl('td', { cls, attr: { 'data-label': label } })
-  if (value === null) td.createEl('em', { cls: 'pmn-approval-empty', text: 'Empty' })
-  else td.setText(value)
-  if (warn) {
-    td.addClass('pmn-approval-warn')
-    td.createDiv({ cls: 'pmn-approval-warning', text: warn })
-  }
 }
 
 /** How a property value is edited in the pop-up. */

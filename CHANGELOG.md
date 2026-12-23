@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.238] - 2026-12-23
+
+- The daily check-in's and the sync's pop-ups share one layout: a row of steps at the top (Updates, Daily notes, Just finished, Swarm; or Libraries, Changes, New notes, Daily notes), with how many are waiting in each, then one line saying what this pop-up is about, then cards, with far less help text.
+- The same buttons everywhere: Later (asked again next time), Skip (never asked again), ⋯ for the rarer choices (the rest of this group, every note left, stop), and the main button (Apply 3, Add 3, Create, Next, Sync).
+- A new note is one card listing its properties, each ticked and editable, with "Use a note…" in the footer.
+- The Swarm review (Better Calendars 1.6.1) gets the same step bar when the check-in opens it.
+
 ## [0.0.237] - 2026-12-23
 
 - Weeks on the Insights tab now run Sunday to Saturday.

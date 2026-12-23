@@ -1349,44 +1349,77 @@
   }
 }
 
-/* The daily check-in's step bar, at the top of each of its pop-ups. */
+/* The step bar of a check-in or sync, at the top of each of its pop-ups: a row of pills. */
 .pmn-steps {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--size-4-1);
-  margin-bottom: var(--size-4-3);
+  margin-bottom: var(--size-4-2);
 }
 
 .pmn-step {
-  flex: 1;
-  padding: var(--size-4-1) var(--size-4-2);
-  border-radius: var(--radius-s);
-  border: 1px solid var(--background-modifier-border);
-  background: var(--background-secondary);
   font-size: var(--font-ui-smaller);
-  color: var(--text-faint);
-}
-
-.pmn-step-name {
-  font-weight: var(--font-semibold);
+  padding: 2px var(--size-4-3);
+  border-radius: var(--radius-l);
+  background: var(--background-secondary);
   color: var(--text-muted);
 }
 
 .pmn-step.is-now {
-  border-color: var(--interactive-accent);
-  background: hsla(var(--interactive-accent-hsl), 0.15);
-}
-
-.pmn-step.is-now .pmn-step-name {
+  background: hsla(var(--interactive-accent-hsl), 0.18);
   color: var(--text-accent);
+  font-weight: var(--font-semibold);
 }
 
-.pmn-step.is-done {
-  opacity: 0.7;
-}
-
-.pmn-step.is-done .pmn-step-name::before {
+.pmn-step.is-done::before {
   content: "✓ ";
   color: var(--color-green);
+}
+
+/* The one line under the steps: what this pop-up is about. */
+.pmn-review-sub {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  padding-bottom: var(--size-4-2);
+  margin-bottom: var(--size-4-1);
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.pmn-review-name {
+  font-weight: var(--font-semibold);
+}
+
+/* A new note: one card, a row per property. */
+.pmn-review-new-row {
+  display: grid;
+  grid-template-columns: auto 140px minmax(0, 1fr);
+  align-items: start;
+  gap: var(--size-4-2);
+  padding: var(--size-4-1) 0;
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.pmn-review-new-row.is-off .pmn-review-new-value {
+  opacity: 0.45;
+}
+
+@media (max-width: 600px) {
+  .pmn-review-new-row {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .pmn-review-new-value {
+    grid-column: 2;
+  }
+}
+
+.pmn-related-text {
+  flex: 1;
+}
+
+.pmn-finished-row.pmn-review-card {
+  margin: var(--size-4-2) 0;
+  padding: var(--size-4-2) var(--size-4-3);
 }
 
 /* The sync pop-up: each library, and under it the properties to also compare. */
@@ -1394,9 +1427,8 @@
   width: min(700px, 95vw);
 }
 
-.pmn-sync-library {
-  border-top: 1px solid var(--background-modifier-border);
-  padding: var(--size-4-2) 0;
+.pmn-sync-library.pmn-review-card {
+  margin: var(--size-4-2) 0;
 }
 
 .pmn-sync-library.is-off .pmn-sync-name,
@@ -1423,7 +1455,8 @@
 }
 
 .pmn-sync-summary {
-  font-size: var(--font-ui-small);
+  font-weight: normal;
+  font-size: var(--font-ui-smaller);
   color: var(--text-muted);
 }
 

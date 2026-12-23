@@ -29,7 +29,7 @@ import { minutesOf } from './daily-episodes'
 import { BookReadingWatcher } from './reading-watch'
 import { connectPlexAnywhere, type PlexConnection } from './plex-connect'
 import { describeSettings, isSettingsData, mergeSettings, sameSettings, snapshot, stampChanges } from './settings-merge'
-import { checkInStep, endCheckIn, startCheckIn } from './check-in-steps'
+import { checkInStep, endCheckIn, endSync, renderCheckInSteps, startCheckIn, startSync, stepTo, syncUnderWay } from './check-in-steps'
 
 /** Where each device keeps its own copy of your answers (`mergeAnswers`). */
 const ANSWERS_BACKUP = 'pmn-kept-answers'
@@ -609,7 +609,7 @@ export default class PlexMediaNotesPlugin extends Plugin {
     this.checkingIn = true
     try {
       const waiting = new PlexSync(this.app, this.settings, () => this.saveSettings()).relatedOffers().length
-      checkInStep(1, `${waiting} link${waiting === 1 ? '' : 's'} waiting`)
+      checkInStep(1, waiting)
       const related = await this.askRelated()
       checkInStep(2)
       const finished = await this.askFinished(plexOut)
@@ -680,7 +680,7 @@ export default class PlexMediaNotesPlugin extends Plugin {
       looking.hide()
     }
     if (!items.length) return false
-    checkInStep(2, `${items.length} to react to`)
+    checkInStep(2, items.length)
     await new Promise<void>(resolve => new FinishedModal(this.app, items, item => this.reactToFinished(item), resolve, item => this.setAside(item)).open())
     return true
   }
@@ -715,6 +715,15 @@ export default class PlexMediaNotesPlugin extends Plugin {
     }
     if (!opened) return false
     const modal = opened
+    // Its step bar, like the check-in's other pop-ups: above Better Calendars' own content, which it redraws.
+    const content = modal.querySelector('.modal-content')
+    if (content instanceof HTMLElement) {
+      checkInStep(3)
+      const bar = renderCheckInSteps(createDiv())
+      if (bar) content.parentElement?.insertBefore(bar, content)
+      const title = modal.querySelector('.modal-title')
+      if (title instanceof HTMLElement) title.setText('Daily check-in')
+    }
     await new Promise<void>(resolve => {
       const timer = window.setInterval(() => {
         if (modal.isConnected) return
@@ -1283,9 +1292,11 @@ export default class PlexMediaNotesPlugin extends Plugin {
       new Notice('A sync or check is already running')
       return
     }
+    startSync()
     new SyncModal(this.app, this.settings, (libraries, compare) => {
+      stepTo('Changes')
       void this.saveSettings().then(() => this.syncFromPlex(new Set(libraries), compare))
-    }).open()
+    }, () => endSync()).open()
   }
 
   /**
@@ -1299,6 +1310,9 @@ export default class PlexMediaNotesPlugin extends Plugin {
     }
     this.plexSyncRunning = true
     const notice = new ProgressNotice('Starting…')
+    // The sync's pop-ups show its steps (Libraries, Changes, New notes, Daily notes) until it's done.
+    if (!syncUnderWay()) startSync(true)
+    let ending = false
     try {
       const sync = this.newSync()
       const result = await sync.run(message => notice.set(message), 'full', compare, undefined, libraries)
@@ -1350,11 +1364,16 @@ export default class PlexMediaNotesPlugin extends Plugin {
       new Notice(parts.join(', '), 8000)
       if (result.unmatched.length) new UnmatchedModal(this.app, 'Notes that match nothing', null, result.unmatched, path => this.ignoreUnmatched(path), result.unmatchedWhy).open()
       // Then what's waiting for your daily notes, then collections that would change, one pop-up after another.
-      if (!result.stopped) void this.askRelated().then(() => this.sendCollectionsNow(true))
+      if (!result.stopped) {
+        ending = true
+        stepTo('Daily notes', new PlexSync(this.app, this.settings, () => this.saveSettings()).relatedOffers().length)
+        void this.askRelated().then(() => endSync()).then(() => this.sendCollectionsNow(true))
+      }
     } catch (err) {
       notice.hide()
       new Notice(`Sync failed: ${errorMessage(err)}`, 10000)
     } finally {
+      if (!ending) endSync()
       this.plexSyncRunning = false
       this.syncs.clear()
     }

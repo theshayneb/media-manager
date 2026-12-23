@@ -1,42 +1,76 @@
-// The daily check-in's steps (Updates, Daily notes, Just finished, and Better Calendars' Swarm review), shown as a bar at the top of
-// each of its pop-ups so you can tell where you are. Set by main.ts while a check-in runs.
+// The steps of the daily check-in (Updates, Daily notes, Just finished, Swarm) and of a sync
+// (Libraries, Changes, New notes, Daily notes), shown as a row of pills at the top of each of their
+// pop-ups so you can tell where you are and what's left. Set by main.ts and sync.ts while one runs.
 
 export interface CheckInStep {
   name: string
-  detail: string
+  /** How many are waiting in it, when known. */
+  count?: number
   state: 'todo' | 'now' | 'done'
 }
 
 let steps: CheckInStep[] | null = null
 
-/** A check-in starts: its steps, the first under way (with `swarm`, a fourth: the Swarm review). */
-export function startCheckIn(swarm = false): void {
-  steps = [
-    { name: '1 · Updates', detail: 'Routine updates', state: 'now' },
-    { name: '2 · Daily notes', detail: 'Links to add', state: 'todo' },
-    { name: '3 · Just finished', detail: 'To react to', state: 'todo' },
-    ...swarm ? [{ name: '4 · Swarm', detail: 'Check-ins to review', state: 'todo' as const }] : [],
-  ]
+function begin(names: string[]): void {
+  steps = names.map((name, i) => ({ name, state: i ? 'todo' : 'now' }))
 }
 
-/** Moves the check-in on to step `index` (0–3), the ones before it done; `detail` says what's in it. */
-export function checkInStep(index: number, detail?: string): void {
+/** A check-in starts: its steps, the first under way (with `swarm`, a fourth: the Swarm review). */
+export function startCheckIn(swarm = false): void {
+  begin(['Updates', 'Daily notes', 'Just finished', ...swarm ? ['Swarm'] : []])
+}
+
+/** A sync starts, at choosing its libraries; `chosen` when they're already chosen (every library). */
+export function startSync(chosen = false): void {
+  begin(['Libraries', 'Changes', 'New notes', 'Daily notes'])
+  if (chosen) stepTo('Changes')
+}
+
+/** The pop-ups' title while a check-in or sync is under way. */
+export function flowTitle(): string | null {
+  if (!steps) return null
+  return steps[0].name === 'Libraries' ? 'Sync with Plex and Steam' : 'Daily check-in'
+}
+
+/** Whether a sync's steps are showing. */
+export function syncUnderWay(): boolean {
+  return Boolean(steps?.[0]?.name === 'Libraries')
+}
+
+/** Moves on to step `index`, the ones before it done; `count` says how many are in it. */
+export function checkInStep(index: number, count?: number): void {
   if (!steps || index >= steps.length) return
   steps.forEach((step, i) => { step.state = i < index ? 'done' : i === index ? 'now' : 'todo' })
-  if (detail) steps[index].detail = detail
+  if (count !== undefined) steps[index].count = count
+}
+
+/** Moves on to the step named `name` (one of `names`), never back; nothing when there's no such step. */
+export function stepTo(name: string, count?: number): void {
+  const index = steps?.findIndex(step => step.name === name) ?? -1
+  if (index < 0 || !steps) return
+  if (steps.findIndex(step => step.state === 'now') <= index) checkInStep(index, count)
+  else if (count !== undefined) steps[index].count = count
+}
+
+/** How many are waiting in the step named `name`, said ahead of reaching it. */
+export function stepCount(name: string, count: number): void {
+  const step = steps?.find(s => s.name === name)
+  if (step) step.count = count
 }
 
 export function endCheckIn(): void {
   steps = null
 }
 
-/** The step bar, when a check-in is under way (nothing otherwise). */
-export function renderCheckInSteps(el: HTMLElement): void {
-  if (!steps) return
+export const endSync = endCheckIn
+
+/** The step bar, when a check-in or sync is under way (nothing otherwise). */
+export function renderCheckInSteps(el: HTMLElement): HTMLElement | null {
+  if (!steps) return null
   const bar = el.createDiv('pmn-steps')
   for (const step of steps) {
-    const box = bar.createDiv({ cls: ['pmn-step', `is-${step.state}`] })
-    box.createDiv({ cls: 'pmn-step-name', text: step.name })
-    box.createDiv({ cls: 'pmn-step-detail', text: step.detail })
+    const text = step.count !== undefined && step.state !== 'done' ? `${step.name} ${step.count}` : step.name
+    bar.createSpan({ cls: ['pmn-step', `is-${step.state}`], text })
   }
+  return bar
 }
