@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.0.239] - 2026-12-28
+
+- The daily check-in can end with Better Calendars' new evening journal check-in (how the day felt, one thing about it, one good thing), after the Swarm review, with the same row of steps at the top ("Journal"). On by default; turn it off in Syncing with "End the check-in with the journal". Needs Better Calendars 1.7.0.
+
 ## [0.0.238] - 2026-12-23
 
 - The daily check-in's and the sync's pop-ups share one layout: a row of steps at the top (Updates, Daily notes, Just finished, Swarm; or Libraries, Changes, New notes, Daily notes), with how many are waiting in each, then one line saying what this pop-up is about, then cards, with far less help text.

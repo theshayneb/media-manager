@@ -735,6 +735,15 @@ export class PlexNotesSettingTab extends PluginSettingTab {
           settings.checkInSwarm = value
           await this.save()
         }))
+    new Setting(containerEl)
+      .setName('End the check-in with the journal')
+      .setDesc('Opens Better Calendars\' evening check-in (how the day felt, one thing about it, one good thing) as the very last step, after the Swarm review, and waits until you close it. Skipped on a device where Better Calendars isn\'t enabled.')
+      .addToggle(toggle => toggle
+        .setValue(settings.checkInJournal)
+        .onChange(async value => {
+          settings.checkInJournal = value
+          await this.save()
+        }))
   }
 
   private displaySteam(containerEl: HTMLElement): void {

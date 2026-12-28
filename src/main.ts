@@ -508,7 +508,7 @@ export default class PlexMediaNotesPlugin extends Plugin {
     let ran = false
     // The check-in's pop-ups show its steps: Updates, Daily notes, Just finished. A notice in the
     // corner says it's working until its questions are done.
-    if (how === 'check-in') startCheckIn(this.swarmReview() !== null)
+    if (how === 'check-in') startCheckIn(this.calendarSteps().map(step => step.name))
     const notice = how === 'check-in' ? new ProgressNotice('Daily check-in: looking at Plex and Steam…') : null
     const progress = (message: string) => notice?.set(`Daily check-in: ${message}`)
     // A check-in started by hand where Plex can't be reached (a phone away from home): the Plex
@@ -613,9 +613,11 @@ export default class PlexMediaNotesPlugin extends Plugin {
       const related = await this.askRelated()
       checkInStep(2)
       const finished = await this.askFinished(plexOut)
-      checkInStep(3)
-      const swarm = await this.askSwarm()
-      new Notice(related || finished || swarm ? 'Daily check-in done' : 'Daily check-in done: nothing else is waiting for you', 5000)
+      let calendars = false
+      for (const [i, step] of this.calendarSteps().entries()) {
+        if (await this.askBetterCalendars(step.command, 3 + i)) calendars = true
+      }
+      new Notice(related || finished || calendars ? 'Daily check-in done' : 'Daily check-in done: nothing else is waiting for you', 5000)
     } finally {
       this.checkingIn = false
       this.checkInPlex = null
@@ -685,26 +687,31 @@ export default class PlexMediaNotesPlugin extends Plugin {
     return true
   }
 
-  /** Better Calendars' "Catch up on Swarm history" command, when the check-in is to end with it and it's there on this device. */
-  private swarmReview(): string | null {
-    if (!this.settings.checkInSwarm) return null
+  /**
+   * The check-in's last steps from Better Calendars, each opened through its own command: the Swarm
+   * review and the evening journal check-in, when the check-in is to end with them and they're there
+   * on this device.
+   */
+  private calendarSteps(): { name: string, command: string }[] {
     const app = this.app as unknown as { plugins?: { enabledPlugins?: Set<string> }, commands?: { commands?: Record<string, unknown> } }
-    const id = 'better-calendars:swarm-history'
-    return app.plugins?.enabledPlugins?.has('better-calendars') && app.commands?.commands?.[id] ? id : null
+    if (!app.plugins?.enabledPlugins?.has('better-calendars')) return []
+    const has = (id: string) => Boolean(app.commands?.commands?.[id])
+    const steps: { name: string, command: string }[] = []
+    if (this.settings.checkInSwarm && has('better-calendars:swarm-history')) steps.push({ name: 'Swarm', command: 'better-calendars:swarm-history' })
+    if (this.settings.checkInJournal && has('better-calendars:journal-check-in')) steps.push({ name: 'Journal', command: 'better-calendars:journal-check-in' })
+    return steps
   }
 
   /**
-   * The check-in's last step: Better Calendars' Swarm review, opened through its own command, waited
-   * on until you close it. Whether it opened.
+   * One of the check-in's last steps: a Better Calendars pop-up, opened through its command `id`,
+   * shown as step `index` and waited on until you close it. Whether it opened.
    */
-  private async askSwarm(): Promise<boolean> {
-    const id = this.swarmReview()
-    if (!id) return false
+  private async askBetterCalendars(id: string, index: number): Promise<boolean> {
     const before = new Set(Array.from(document.body.querySelectorAll('.modal-container')))
     try {
       (this.app as unknown as { commands: { executeCommandById: (id: string) => boolean } }).commands.executeCommandById(id)
     } catch (err) {
-      console.warn('Media Manager: opening the Swarm review failed', err)
+      console.warn(`Media Manager: opening ${id} failed`, err)
       return false
     }
     // Its pop-up: the one that wasn't there before; the check-in ends once it's closed.
@@ -718,7 +725,7 @@ export default class PlexMediaNotesPlugin extends Plugin {
     // Its step bar, like the check-in's other pop-ups: above Better Calendars' own content, which it redraws.
     const content = modal.querySelector('.modal-content')
     if (content instanceof HTMLElement) {
-      checkInStep(3)
+      checkInStep(index)
       const bar = renderCheckInSteps(createDiv())
       if (bar) content.parentElement?.insertBefore(bar, content)
       const title = modal.querySelector('.modal-title')

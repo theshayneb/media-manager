@@ -1,4 +1,4 @@
-// The steps of the daily check-in (Updates, Daily notes, Just finished, Swarm) and of a sync
+// The steps of the daily check-in (Updates, Daily notes, Just finished, Swarm, Journal) and of a sync
 // (Libraries, Changes, New notes, Daily notes), shown as a row of pills at the top of each of their
 // pop-ups so you can tell where you are and what's left. Set by main.ts and sync.ts while one runs.
 
@@ -15,9 +15,9 @@ function begin(names: string[]): void {
   steps = names.map((name, i) => ({ name, state: i ? 'todo' : 'now' }))
 }
 
-/** A check-in starts: its steps, the first under way (with `swarm`, a fourth: the Swarm review). */
-export function startCheckIn(swarm = false): void {
-  begin(['Updates', 'Daily notes', 'Just finished', ...swarm ? ['Swarm'] : []])
+/** A check-in starts: its steps, the first under way, then `more` (Better Calendars' Swarm review, Journal). */
+export function startCheckIn(more: string[] = []): void {
+  begin(['Updates', 'Daily notes', 'Just finished', ...more])
 }
 
 /** A sync starts, at choosing its libraries; `chosen` when they're already chosen (every library). */
