@@ -99,6 +99,17 @@ function pickSame(a: unknown, b: unknown): unknown {
   return canonical(a) >= canonical(b) ? a : b
 }
 
+/**
+ * A library from the copy that was picked, with the other copy's `leaveOutGenres` when it has none:
+ * a device still on 0.0.239 or older drops them whenever it saves (cleared on purpose, they're []).
+ */
+function keepLeaveOut(picked: unknown, ...copies: unknown[]): unknown {
+  const genres = (lib: unknown) => (lib as { leaveOutGenres?: string[] } | null)?.leaveOutGenres
+  if (genres(picked)) return picked
+  const kept = copies.map(genres).find(Boolean)
+  return kept ? { ...picked as object, leaveOutGenres: kept } : picked
+}
+
 /** A value as text with every object's keys in order, so the same settings always read the same. */
 function canonical(value: unknown): string {
   return JSON.stringify(value, (_key, v: unknown) => v && typeof v === 'object' && !Array.isArray(v)
@@ -221,6 +232,7 @@ export function mergeSettings(local: Settings, remote: Settings, now: number): S
         const lt = ls?.set[id] ?? 0
         const rt = rs?.set[id] ?? 0
         merged[entry] = lt !== rt ? (lt > rt ? le[entry] : re[entry]) : pickSame(le[entry], re[entry])
+        if (key === 'libraries') merged[entry] = keepLeaveOut(merged[entry], le[entry], re[entry])
       }
     }
     // Entries removed here and stamped so are gone, even when the other copy still has them.

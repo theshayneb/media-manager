@@ -77,3 +77,44 @@ it('never loses the server, libraries or remembered choices, whatever Sync does 
   }
   expect(bad).toBe('')
 }, 120000)
+
+const library = (target: string, more = {}) => ({ title: target, type: '', target, folder: 'F', fileNameFormat: '', matchBy: 'both', properties: [], values: {}, ...more })
+
+it('keeps "Genres to leave out" when settings load again, cleared ones too', () => {
+  const once = loadSettings({ libraries: { 1: library('movie', { leaveOutGenres: ['Horror'] }), 2: library('tv'), 3: library('music', { leaveOutGenres: [] }) }, migrations: ['romance-genre'] })
+  const again = loadSettings(snapshot(once))
+  expect(again.libraries['1'].leaveOutGenres).toEqual(['Horror'])
+  expect(again.libraries['2'].leaveOutGenres).toBeUndefined()
+  expect(again.libraries['3'].leaveOutGenres).toEqual([])
+  expect(sameSettings(again, once)).toBe(true)
+})
+
+it('sets Romance again for music where 0.0.239 forgot it, once', () => {
+  const once = loadSettings({ libraries: { 3: library('music') }, migrations: ['romance-genre'] })
+  expect(once.libraries['3'].leaveOutGenres).toEqual(['Romance'])
+  once.libraries['3'].leaveOutGenres = []
+  expect(loadSettings(snapshot(once)).libraries['3'].leaveOutGenres).toEqual([])
+})
+
+it('keeps them when a device on an older version saves without them', () => {
+  const disk: Disk = { data: { serverUrl: 'http://plex', libraries: { 1: library('movie'), 3: library('music') }, migrations: ['romance-genre'] } }
+  const desktop = new Device(disk, 'desktop')
+  desktop.load(1e12)
+  desktop.settings.libraries['1'].leaveOutGenres = ['Horror']
+  desktop.save(1e12 + 1000)
+
+  // The older version reads the file, drops the genres and saves another change, here a folder.
+  const old = snapshot(disk.data) as PlexNotesSettings
+  for (const lib of Object.values(old.libraries)) delete lib.leaveOutGenres
+  old.libraries['1'].folder = 'Films'
+  old.syncStamps.set['libraries\u00011'] = 1e12 + 2000
+  disk.data = old
+  desktop.reload(1e12 + 3000)
+
+  const saved = loadSettings(disk.data).libraries
+  expect(saved['1']).toMatchObject({ folder: 'Films', leaveOutGenres: ['Horror'] })
+  expect(saved['3'].leaveOutGenres).toEqual(['Romance'])
+  const writes = desktop.writes
+  desktop.reload(1e12 + 4000)
+  expect(desktop.writes).toBe(writes)
+})

@@ -41,7 +41,7 @@ export interface LibrarySetting {
   /** Frontmatter properties written to new notes, in order. */
   properties: PropertyMapping[]
   values: PropertyValues
-  /** Genres never written for this library, even when they're in "Genres to keep". */
+  /** Genres never written for this library, even when they're in "Genres to keep"; [] when cleared, absent when never set. */
   leaveOutGenres?: string[]
 }
 
@@ -561,6 +561,7 @@ export function loadSettings(data: unknown): PlexNotesSettings {
         matchBy: lib.matchBy ?? DEFAULT_MATCH_BY[isKind(lib.target ?? 'skip') ? lib.target as MediaKind : 'movie'],
         properties: lib.properties,
         values: { ...defaultValues(isKind(lib.target ?? 'skip') ? lib.target as MediaKind : 'movie'), ...lib.values },
+        ...Array.isArray(lib.leaveOutGenres) ? { leaveOutGenres: lib.leaveOutGenres.map(String) } : {},
       }
       continue
     }
@@ -609,6 +610,12 @@ export function loadSettings(data: unknown): PlexNotesSettings {
     }
     for (const lib of Object.values(settings.libraries)) {
       if (lib.target === 'music' && !lib.leaveOutGenres?.some(g => g.toLowerCase() === 'romance')) lib.leaveOutGenres = [...lib.leaveOutGenres ?? [], 'Romance']
+    }
+  })
+  migrateOnce(settings, saved, 'romance-left-out-of-music', () => {
+    // Up to 0.0.239 loading dropped every library's leaveOutGenres, so the step above didn't last.
+    for (const lib of Object.values(settings.libraries)) {
+      if (lib.target === 'music') lib.leaveOutGenres ??= ['Romance']
     }
   })
   migrateOnce(settings, saved, 'emoji-rating-scale', () => {
