@@ -232,6 +232,8 @@ export function steamStoreUrl(appId: number): string {
  * "imdb-<id>", "ol-<work id>", "gb-<volume id>" or "hltb-<id>" for Steam Store, IMDb, Open Library, Google Books and HowLongToBeat pages.
  */
 export function ratingKeyFromLink(link: unknown): string | null {
+  // A Link kept as a list: the first of its links that is recognised.
+  if (Array.isArray(link)) return ratingKeysFromLink(link)[0] ?? null
   if (typeof link !== 'string') return null
   const steam = /store\.steampowered\.com\/app\/(\d+)/i.exec(link)
   if (steam) return `steam-${steam[1]}`
@@ -250,11 +252,37 @@ export function ratingKeyFromLink(link: unknown): string | null {
   return match ? match[1] : null
 }
 
+/** Every item a Link property points to: one link as text, or several as a list. */
+export function ratingKeysFromLink(link: unknown): string[] {
+  const links: unknown[] = Array.isArray(link) ? link : [link]
+  return links.filter(l => typeof l === 'string').map(l => ratingKeyFromLink(l)).filter((key): key is string => key !== null)
+}
+
+/** A list holding just one link, as that link; anything else as it is. */
+export function onlyLink(value: unknown): unknown {
+  return Array.isArray(value) && value.length === 1 ? (value[0] as unknown) : value
+}
+
+/**
+ * A new link written over a note's Link, which keeps its kind: text stays text, a list stays a list.
+ * In a list of several, only the link it stands in for (the first one recognised, or a search page)
+ * is replaced; with none, it's added, so your other links stay.
+ */
+export function withLink(current: unknown, link: unknown): unknown {
+  if (!Array.isArray(current) || typeof link !== 'string') return link
+  const links = current as unknown[]
+  if (links.includes(link)) return links
+  if (links.length <= 1) return [link]
+  const at = links.findIndex(l => ratingKeyFromLink(l) !== null || isSearchLink(l))
+  return at < 0 ? [...links, link] : links.map((l, i) => i === at ? link : l)
+}
+
 /**
  * Whether a link is a search page rather than an item's own page, such as Steam's
  * store.steampowered.com/search/?term=… (bare or inside a Markdown link).
  */
 export function isSearchLink(link: unknown): boolean {
+  if (Array.isArray(link)) return link.length > 0 && link.every(l => isSearchLink(l))
   if (typeof link !== 'string') return false
   return /https?:\/\/[^\s)\]]*(\/search\b|[?&](term|q|query|s)=)/i.test(link)
 }

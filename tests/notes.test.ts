@@ -16,6 +16,8 @@ import {
   withoutFeatured,
   songNameVariants,
   ratingKeyFromLink,
+  ratingKeysFromLink,
+  withLink,
   renderFileName,
   compareTitles,
   sortTitle,
@@ -275,5 +277,29 @@ describe('songs by several artists', () => {
     const featuring = { ratingKey: '2', type: 'track', title: 'Uptown Funk (feat. Bruno Mars)', grandparentTitle: 'Mark Ronson' }
     expect(findNote(index, both, naming, 'format')?.paths).toEqual(['Music/Uptown Funk by Bruno Mars.md'])
     expect(findNote(index, featuring, naming, 'format')?.paths).toEqual(['Music/Uptown Funk by Bruno Mars.md'])
+  })
+})
+
+describe('a Link kept as a list', () => {
+  const steam = 'https://store.steampowered.com/app/620/'
+  const imdb = 'https://www.imdb.com/title/tt1375666/'
+
+  it('is read like one kept as text', () => {
+    expect(ratingKeyFromLink([steam])).toBe('steam-620')
+    expect(ratingKeyFromLink(['https://example.com', imdb])).toBe('imdb-tt1375666')
+    expect(ratingKeysFromLink([steam, 'https://example.com', imdb])).toEqual(['steam-620', 'imdb-tt1375666'])
+    expect(ratingKeysFromLink(steam)).toEqual(['steam-620'])
+    expect(ratingKeysFromLink(undefined)).toEqual([])
+    expect(ratingKeyFromLink([])).toBeNull()
+    expect(isSearchLink(['https://store.steampowered.com/search/?term=x'])).toBe(true)
+    expect(isSearchLink([])).toBe(false)
+  })
+
+  it('keeps your other links when one is replaced', () => {
+    expect(withLink(['https://example.com', steam], imdb)).toEqual(['https://example.com', imdb])
+    expect(withLink(['https://a.com', 'https://b.com'], imdb)).toEqual(['https://a.com', 'https://b.com', imdb])
+    expect(withLink([imdb, steam], imdb)).toEqual([imdb, steam])
+    expect(withLink([steam], imdb)).toEqual([imdb])
+    expect(withLink(steam, imdb)).toBe(imdb)
   })
 })

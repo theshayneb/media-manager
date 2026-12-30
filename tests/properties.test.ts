@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import type { PlexItem } from '../src/notes'
 import {
+  sameValue,
+  writtenValue,
+  type PropertyMapping,
   vagueDate,
   playtimeShrinks,
   checkValue,
@@ -382,5 +385,35 @@ describe('saved collection pairs', () => {
     // Undone by hand afterwards: left alone.
     settings.libraries.steam.values.collectionStatus = [{ collection: 'Right Now', status: 'planned' }]
     expect(loadSettings(JSON.parse(JSON.stringify(settings))).libraries.steam.values.collectionStatus).toEqual([{ collection: 'Right Now', status: 'planned' }])
+  })
+})
+
+describe('values kept as lists', () => {
+  const rows: PropertyMapping[] = [
+    { name: 'Artist', source: 'artist' }, { name: 'Image', source: 'poster' },
+    { name: 'WideImage', source: 'wideImage' }, { name: 'Link', source: 'plexLink' }, { name: 'Album', source: 'album' },
+  ]
+
+  it('writes Image and Artist as lists, commas and all, and the rest as they are', () => {
+    expect(writtenValue(rows, 'Artist', 'Tyler, The Creator')).toEqual(['Tyler, The Creator'])
+    expect(writtenValue(rows, 'Image', '[[Poster.jpg]]')).toEqual(['[[Poster.jpg]]'])
+    expect(writtenValue(rows, 'Image', ['a', 'b'])).toEqual(['a', 'b'])
+    expect(writtenValue(rows, 'Image', null)).toEqual([])
+    expect(writtenValue(rows, 'WideImage', 'https://x/y.jpg')).toBe('https://x/y.jpg')
+    expect(writtenValue(rows, 'Album', 'IGOR')).toBe('IGOR')
+    expect(writtenValue(rows, 'Notes', 'mine')).toBe('mine')
+  })
+
+  it('keeps a Link the kind it is in the note', () => {
+    expect(writtenValue(rows, 'Link', 'new', 'old')).toBe('new')
+    expect(writtenValue(rows, 'Link', 'new')).toBe('new')
+    expect(writtenValue(rows, 'Link', 'new', ['old'])).toEqual(['new'])
+  })
+
+  it('takes a text and a list of it as the same', () => {
+    expect(sameValue(['Tyler, The Creator'], 'Tyler, The Creator')).toBe(true)
+    expect(sameValue('Tyler, The Creator', ['Tyler, The Creator'])).toBe(true)
+    expect(sameValue(['[[Radiohead]]'], 'Radiohead')).toBe(true)
+    expect(sameValue(['Radiohead'], 'Blur')).toBe(false)
   })
 })

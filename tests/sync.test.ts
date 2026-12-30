@@ -221,24 +221,24 @@ describe('PlexSync', () => {
       Duration: 116,
       Status: 'completed',
       Link: 'https://app.plex.tv/desktop/#!/server/srv/details?key=%2Flibrary%2Fmetadata%2F1',
-      Image: '[[Media/Movies/Images/Arrival (2016).jpg]]',
+      Image: ['[[Media/Movies/Images/Arrival (2016).jpg]]'],
       tags: ['movie'],
     })
     expect(frontmatter.get('Media/TV Shows/Severance (2022).md')).toMatchObject({ Status: 'completed', tags: ['tv_show'] })
     expect(frontmatter.get('Media/Documentaries/Free Solo (2018).md')).toMatchObject({ Genre: ['Sport'], Status: 'pending', tags: ['documentary'] })
     expect(frontmatter.get('Media/Music/Radiohead - Karma Police.md')).toEqual({
-      Artist: 'Radiohead',
+      Artist: ['Radiohead'],
       Album: 'OK Computer',
       Track: 6,
       Genre: ['Alternative'],
       Date: '1997-05-21',
       Link: 'https://app.plex.tv/desktop/#!/server/srv/details?key=%2Flibrary%2Fmetadata%2F90&track=100',
-      Image: '[[Media/Music/Images/Radiohead - OK Computer.jpg]]',
+      Image: ['[[Media/Music/Images/Radiohead - OK Computer.jpg]]'],
       Progress: 0,
       Notes: null,
       tags: ['music'],
     })
-    expect(frontmatter.get('Media/Music/DJ X - Intro.md')).toMatchObject({ Artist: 'DJ X', Album: 'Mix', Genre: [], Image: null })
+    expect(frontmatter.get('Media/Music/DJ X - Intro.md')).toMatchObject({ Artist: ['DJ X'], Album: 'Mix', Genre: [], Image: [] })
     expect(binaries.sort()).toEqual(['Media/Movies/Images/Arrival (2016).jpg', 'Media/Music/Images/Radiohead - OK Computer.jpg'])
     expect(requested.filter(u => u.includes('/library/metadata/90')).length).toBe(1)
     expect(requested.some(u => u.includes('/library/metadata/100'))).toBe(false)
@@ -247,6 +247,56 @@ describe('PlexSync', () => {
     })
     expect(requested.some(u => u.includes('/sections/5/'))).toBe(false)
     expect(requested.find(u => u.includes('/sections/3/all'))).toContain('type=10')
+  })
+
+  it('finds notes by a Link kept as a list, and leaves their Image and Artist lists alone', async () => {
+    const plexLink = (key: string) => `https://app.plex.tv/desktop/#!/server/srv/details?key=%2Flibrary%2Fmetadata%2F${key}`
+    const arrival = { Link: ['https://example.com/review', plexLink('1')], Image: ['[[Arrival poster.png]]', '[[Another.png]]'] }
+    const heat = { Link: [plexLink('2')], Image: [] }
+    const song = { Link: [`${plexLink('90')}&track=100`], Artist: ['Radiohead'], Image: ['[[OK.jpg]]'] }
+    const { app, frontmatter } = makeApp({
+      'Media/Movies/That alien film.md': structuredClone(arrival),
+      'Media/Movies/Heat (1995).md': structuredClone(heat),
+      'Media/Music/My song.md': structuredClone(song),
+    })
+    const settings = settingsWith()
+    const sync = new PlexSync(app as never, settings, () => Promise.resolve())
+    const result = await sync.run(() => {})
+    expect(result.failed).toEqual([])
+    // Found through their links: no second note is made for any of them.
+    expect(result.created).not.toContain('Media/Movies/Arrival (2016).md')
+    expect(result.created).not.toContain('Media/Music/Radiohead - Karma Police.md')
+    const byLink = (link: string[]) => [...frontmatter.values()].filter(fm => JSON.stringify(fm.Link) === JSON.stringify(link))
+    expect(byLink(arrival.Link)).toEqual([expect.objectContaining(arrival)])
+    expect(byLink(song.Link)).toEqual([expect.objectContaining(song)])
+    expect(byLink(heat.Link)).toHaveLength(1)
+  })
+
+  it('replaces only the wrong link in a list of links', async () => {
+    const { app, frontmatter } = makeApp({
+      'Media/Movies/Heat (1995).md': { Link: ['https://example.com/review', 'https://app.plex.tv/desktop/#!/server/srv/details?key=%2Flibrary%2Fmetadata%2F999'] },
+    })
+    const settings = settingsWith({ askBeforeChanges: true, tickDifferences: true })
+    const approve = vi.fn((_: ApprovalRequest): Promise<Decision> => Promise.resolve({ choice: 'apply', excluded: [] } as Decision))
+    await new PlexSync(app as never, settings, () => Promise.resolve(), approve).run(() => {})
+    expect(frontmatter.get('Media/Movies/Heat (1995).md')!.Link).toEqual([
+      'https://example.com/review', 'https://app.plex.tv/desktop/#!/server/srv/details?key=%2Flibrary%2Fmetadata%2F2',
+    ])
+  })
+
+  it('checks Artist, Image and Link lists without offering the same values as text', async () => {
+    const { app } = makeApp({
+      'Media/Music/Radiohead - Karma Police.md': {
+        Artist: ['Radiohead'], Link: ['https://app.plex.tv/desktop/#!/server/srv/details?key=%2Flibrary%2Fmetadata%2F90&track=100'], Image: ['[[OK.jpg]]'],
+      },
+    })
+    const settings = settingsWith()
+    const first = new PlexSync(app as never, settings, () => Promise.resolve(), () => Promise.resolve({ choice: 'skip' }) as never)
+    await first.run(() => {})
+    const approve = vi.fn((_: ApprovalRequest): Promise<Decision> => Promise.resolve({ choice: 'skip' } as Decision))
+    settings.askBeforeChanges = true
+    await new PlexSync(app as never, settings, () => Promise.resolve(), approve).run(() => {}, 'check', ['Artist', 'Link', 'Image'])
+    expect(approve.mock.calls.filter(c => c[0].path.endsWith('Karma Police.md'))).toEqual([])
   })
 
   it('uses each library\'s own folder, file name and properties', async () => {
@@ -264,7 +314,7 @@ describe('PlexSync', () => {
     ] } })
     const result = await sync.run(() => {})
     expect(result.created).toEqual(['Songs/11 Lucky (OK Computer).md'])
-    expect(frontmatter.get('Songs/11 Lucky (OK Computer).md')).toEqual({ By: 'Radiohead' })
+    expect(frontmatter.get('Songs/11 Lucky (OK Computer).md')).toEqual({ By: ['Radiohead'] })
   })
 
   it('fills in only the chosen properties, and only where empty', async () => {
@@ -628,7 +678,7 @@ describe('PlexSync', () => {
     expect(frontmatter.get('Media/Movies/Heat.md')).toEqual({ Link: expect.stringContaining('metadata%2F2') as string })
     // New notes: asked once, then the same unticked properties for the rest; left empty, no posters.
     expect(approve.mock.calls.filter(c => c[0].action === 'create')).toHaveLength(1)
-    expect(frontmatter.get('Media/Movies/Arrival (2016).md')).toMatchObject({ Genre: [], Image: null, Summary: 'Linguist meets aliens.' })
+    expect(frontmatter.get('Media/Movies/Arrival (2016).md')).toMatchObject({ Genre: [], Image: [], Summary: 'Linguist meets aliens.' })
     expect(frontmatter.get('Media/TV Shows/Severance (2022).md')).toMatchObject({ Genre: [] })
     expect(binaries).toEqual([])
   })
@@ -762,7 +812,7 @@ describe('PlexSync', () => {
       'Total Playtime': 12.6,
       Status: 'started',
       Link: 'https://store.steampowered.com/app/620/',
-      Image: 'https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/620/library_600x900.jpg',
+      Image: ['https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/620/library_600x900.jpg'],
       WideImage: 'https://cdn/620/header.jpg',
       'Main Story': 515,
       tags: ['video_game'],
@@ -2348,7 +2398,7 @@ describe('PlexSync', () => {
       ['fix:Image', 'poster downloaded from Plex', false],
       ['plexRating', '⭐⭐ (2 stars in Plex)', true],
     ])
-    expect(frontmatter.get('Media/Movies/Heat (1995).md')).toMatchObject({ Rating: 2, tags: ['favourites', 'movie'], Image: '[[Media/Movies/Images/Heat (1995).jpg]]' })
+    expect(frontmatter.get('Media/Movies/Heat (1995).md')).toMatchObject({ Rating: 2, tags: ['favourites', 'movie'], Image: ['[[Media/Movies/Images/Heat (1995).jpg]]'] })
     expect(binaries).toContain('Media/Movies/Images/Heat (1995).jpg')
     expect(requested.some(u => u.includes('/:/rate?key=2') && u.endsWith('rating=4'))).toBe(true)
   })
@@ -2467,7 +2517,7 @@ describe('PlexSync', () => {
       expect(result.created).toBe('Media/Books/Dune by Frank Herbert (1965).md')
       expect(frontmatter.get('Media/Books/Dune by Frank Herbert (1965).md')).toEqual({
         Author: ['Frank Herbert'], Genre: ['Sci-Fi'], Year: 1965, Duration: 604, Summary: 'A desert planet.', Status: 'pending',
-        Link: 'https://openlibrary.org/works/OL893415W', Image: 'https://covers/x-L.jpg', tags: ['book'],
+        Link: 'https://openlibrary.org/works/OL893415W', Image: ['https://covers/x-L.jpg'], tags: ['book'],
       })
     })
 
@@ -2479,7 +2529,7 @@ describe('PlexSync', () => {
         summary: 'A thief…', portrait: 'https://m/x_SX600.jpg', webLink: 'https://www.imdb.com/title/tt1375666/' }
       const added = await new PlexSync(app as never, settings, () => Promise.resolve(), approve).addNew(inception, '1')
       expect(added.created).toBe('Media/Movies/Inception (2010).md')
-      expect(frontmatter.get('Media/Movies/Inception (2010).md')).toMatchObject({ Link: 'https://www.imdb.com/title/tt1375666/', Image: 'https://m/x_SX600.jpg', Status: 'pending' })
+      expect(frontmatter.get('Media/Movies/Inception (2010).md')).toMatchObject({ Link: 'https://www.imdb.com/title/tt1375666/', Image: ['https://m/x_SX600.jpg'], Status: 'pending' })
 
       // Later Plex has it, under another title even: it's matched by its IMDb ID, not made again.
       responses.set('/library/sections/1/all', { MediaContainer: { Metadata: [

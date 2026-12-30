@@ -28,7 +28,9 @@ import {
   isSearchLink,
   itemKeys,
   songNameVariants,
+  onlyLink,
   ratingKeyFromLink,
+  ratingKeysFromLink,
   renderFileName,
   sanitizeFileName,
   steamStoreUrl,
@@ -47,7 +49,7 @@ import { episodeEntry, episodesByDay, episodesOn, withActivity, type WatchedEpis
 import { PlexClient } from './plex'
 import { HltbClient } from './hltb'
 import { excludedByChoice, mustAskAgain, rememberChoice, type RememberedChoice } from './approval-memory'
-import { buildFrontmatter, FIELD_SOURCES, DEFAULT_TAGS, CHECKED_SOURCES, HLTB_SOURCES, LENGTH_SOURCES, sameLengthOtherForm, linkPropertyNames, checkValue, listOf, PLAY_SOURCES, MIRRORED_SOURCES, noteStars, ratingDirection, ratingLabel, RATING_SOURCES, starEmoji, type RatingScale, sameLyrics, sameValue, sourceValue, userStars, vagueDate, playtimeShrinks, STATUS_SOURCES, statusMovesForward, collectionStatus, gameStarted, UNCHECKED_SOURCES, usesSource, type FieldSource, type PropertyMapping } from './properties'
+import { writtenValue, buildFrontmatter, FIELD_SOURCES, DEFAULT_TAGS, CHECKED_SOURCES, HLTB_SOURCES, LENGTH_SOURCES, sameLengthOtherForm, linkPropertyNames, checkValue, listOf, PLAY_SOURCES, MIRRORED_SOURCES, noteStars, ratingDirection, ratingLabel, RATING_SOURCES, starEmoji, type RatingScale, sameLyrics, sameValue, sourceValue, userStars, vagueDate, playtimeShrinks, STATUS_SOURCES, statusMovesForward, collectionStatus, gameStarted, UNCHECKED_SOURCES, usesSource, type FieldSource, type PropertyMapping } from './properties'
 import { SteamClient } from './steam'
 import { gameItem } from './steam-data'
 import { leftOutAfter, namesToAdd, takenOut } from './song-playlists'
@@ -593,7 +595,7 @@ export class PlexSync {
     if (choice === 'stop') result.stopped = true
     if (choice === 'apply' || choice === 'all' || choice === 'group') {
       try {
-        await this.applyOwnEdits(shown, edits ?? {}, result)
+        await this.applyOwnEdits(shown, edits ?? {}, result, lib)
       } catch (err) {
         result.failed.push({ title: request.path, error: `your edits failed: ${errorText(err)}` })
       }
@@ -643,7 +645,7 @@ export class PlexSync {
    * The edits you made in a change pop-up to properties (or the file name) it wasn't changing:
    * written as soon as you approve, before the pop-up's own changes.
    */
-  private async applyOwnEdits(request: ApprovalRequest, edits: Record<string, string | string[]>, result: SyncResult): Promise<void> {
+  private async applyOwnEdits(request: ApprovalRequest, edits: Record<string, string | string[]>, result: SyncResult, lib: LibrarySetting): Promise<void> {
     const own = (request.unchanged ?? []).filter(line => line.key && line.edit && line.key in edits)
     if (!own.length) return
     const file = this.app.vault.getAbstractFileByPath(request.path)
@@ -651,7 +653,7 @@ export class PlexSync {
     const properties = own.filter(line => line.key !== 'own-file')
     if (properties.length) {
       await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
-        for (const line of properties) fm[line.label] = parseEdit(edits[line.key!], line.edit!) ?? (line.edit === 'list' ? [] : null)
+        for (const line of properties) fm[line.label] = writtenValue(lib.properties, line.label, parseEdit(edits[line.key!], line.edit!) ?? (line.edit === 'list' ? [] : null), fm[line.label])
       })
     }
     const renamed = own.find(line => line.key === 'own-file')
@@ -1121,10 +1123,10 @@ export class PlexSync {
                     const edited = edits[`fix:${name}`]
                     if (posters.has(name)) {
                       const image = posters.get(name)
-                      if (image) fm[name] = image
+                      if (image) fm[name] = writtenValue(lib.properties, name, image)
                       continue
                     }
-                    fm[name] = edited === undefined ? checks!.to[name] : parseEdit(edited, editKind(checks!.to[name]))
+                    fm[name] = writtenValue(lib.properties, name, edited === undefined ? checks!.to[name] : parseEdit(edited, editKind(checks!.to[name])), fm[name])
                   }
                 })
                 result.corrected.push(file.path)
@@ -1133,7 +1135,7 @@ export class PlexSync {
                 await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
                   for (const name of linkNames) {
                     const edited = edits[`link:${name}`]
-                    fm[name] = typeof edited === 'string' ? edited.trim() : links!.to[name]
+                    fm[name] = writtenValue(lib.properties, name, typeof edited === 'string' ? edited.trim() : links!.to[name], fm[name])
                   }
                 })
                 result.links.push(file.path)
@@ -1602,7 +1604,7 @@ export class PlexSync {
     const fm = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {}
     const names = [...new Set(Object.values(this.settings.libraries).flatMap(l => linkPropertyNames(l.properties)))]
     const keys = new Set([
-      ...names.map(name => ratingKeyFromLink(fm[name])).filter((k): k is string => !!k),
+      ...names.flatMap(name => ratingKeysFromLink(fm[name])),
       ...Object.entries(this.settings.merged).filter(([, m]) => m.path === file.path).map(([key]) => key),
     ])
     const [y, m, d] = day.split('-').map(Number)
@@ -1850,7 +1852,7 @@ export class PlexSync {
       const row = lib.properties.find(m => m.name.trim().toLowerCase() === name.toLowerCase())
       out.push(row ? `✗ This note's ${name} (${describeValue(fm[name]) ?? 'empty'}) comes from the source "${FIELD_SOURCES[row.source] ?? row.source}", not Steam's playtime.` : `✗ This note's ${name} (${describeValue(fm[name]) ?? 'empty'}) isn't one of ${lib.title}'s properties, so nothing reads or compares it.`)
     }
-    const key = [...linkPropertyNames(lib.properties), 'Link'].map(name => ratingKeyFromLink(fm[name])).find(k => k?.startsWith('steam-'))
+    const key = [...linkPropertyNames(lib.properties), 'Link'].flatMap(name => ratingKeysFromLink(fm[name])).find(k => k.startsWith('steam-'))
       ?? Object.entries(this.settings.merged).find(([k, m]) => m.path === file.path && k.startsWith('steam-'))?.[0]
     if (!key) return [...out, '✗ This note has no Steam store link (or tie), so it isn\'t known which game it is.']
     const appId = Number(key.slice(6))
@@ -2659,7 +2661,7 @@ export class PlexSync {
     if (!additions.length) return false
     await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
       for (const [name, value] of additions) {
-        if (isBlank(fm[name])) fm[name] = value
+        if (isBlank(fm[name])) fm[name] = writtenValue(lib.properties, name, value)
       }
     })
     return true
@@ -2824,12 +2826,11 @@ export class PlexSync {
     const yours = new Set<string>()
     for (const m of mappings) {
       const name = m.name.trim()
-      const current: unknown = from[name]
+      const current: unknown = m.source === 'plexLink' ? onlyLink(from[name]) : from[name]
       // A song's older link (to the track, which Plex has no page for) is replaced, ticked.
       const oldSongLink = m.source === 'plexLink' && item.type === 'track' && typeof current === 'string' && !/[?&]track=/.test(current) && keys.includes(ratingKeyFromLink(current) ?? '') && current !== this.linkFor(item)
       if (m.source === 'plexLink' && !oldSongLink) {
-        const pointsAt = ratingKeyFromLink(current)
-        if (pointsAt && keys.includes(pointsAt)) continue
+        if (ratingKeysFromLink(current).some(key => keys.includes(key))) continue
       }
       // An image you linked yourself ("[[…]]" or "![[…]]", a file in the vault) is never offered for replacing.
       if (IMAGE_SOURCES.includes(m.source) && isOwnImage(current)) continue
@@ -2955,7 +2956,7 @@ export class PlexSync {
     // A note's book, from its Open Library or Google Books link, else by its title and author.
     const linkOf = (file: TFile) => {
       const link: unknown = linkProp ? this.app.metadataCache.getFileCache(file)?.frontmatter?.[linkProp] : undefined
-      const linked = ratingKeyFromLink(link)
+      const linked = ratingKeysFromLink(link).find(key => key.startsWith('ol-') || key.startsWith('gb-'))
       // Books Open Library doesn't have are linked to Google Books instead.
       return { link, work: linked?.startsWith('ol-') ? linked.slice(3) : null, volume: linked?.startsWith('gb-') ? linked.slice(3) : null }
     }
@@ -3112,7 +3113,7 @@ export class PlexSync {
               for (const name of apply) {
                 const edited = edits[`fix:${name}`]
                 const value = offered.get(name)
-                fm[name] = edited === undefined ? value : parseEdit(edited, editKind(value))
+                fm[name] = writtenValue(lib.properties, name, edited === undefined ? value : parseEdit(edited, editKind(value)), fm[name])
               }
             })
             result.corrected.push(before)
@@ -3156,10 +3157,9 @@ export class PlexSync {
     const placeholders = new Set<string>()
     for (const m of lib.properties) {
       const name = m.name.trim()
-      const current: unknown = from[name]
+      const current: unknown = onlyLink(from[name])
       if (m.source !== 'plexLink' || !name || isBlank(current) || current === link) continue
-      const pointsAt = ratingKeyFromLink(current)
-      if (pointsAt && keys.includes(pointsAt)) continue
+      if (ratingKeysFromLink(current).some(key => keys.includes(key))) continue
       if (this.settings.keptLinks[item.ratingKey] === String(current)) continue
       to[name] = link
       if (isSearchLink(current)) placeholders.add(name)
@@ -3210,8 +3210,7 @@ export class PlexSync {
       if (!folders.some(folder => file.path.startsWith(`${folder}/`))) continue
       const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter
       const ratingKeys = linkProps
-        .map(prop => ratingKeyFromLink(frontmatter?.[prop]))
-        .filter((key): key is string => key !== null)
+        .flatMap(prop => ratingKeysFromLink(frontmatter?.[prop]))
       addToIndex(index, file.path, file.basename, ratingKeys)
       // A song note named with several artists is also found under the first one alone.
       for (const { folder, format } of musicFolders) {
@@ -3252,6 +3251,7 @@ export class PlexSync {
     for (const name of leaveEmpty) {
       if (name in frontmatter) frontmatter[name] = Array.isArray(frontmatter[name]) ? [] : null
     }
+    for (const name of Object.keys(frontmatter)) frontmatter[name] = writtenValue(properties, name, frontmatter[name])
 
     const file = await this.app.vault.create(path, '')
     await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {

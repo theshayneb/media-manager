@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.0.242] - 2026-12-30
+
+- **Image and Artist are saved as lists**, so new notes match the ones you have. An empty one is an empty list. WideImage stays text.
+- **A Link kept as a list is read like one kept as text**, so those notes are recognised. A list stays a list when its link is corrected, and your other links in it stay.
+- A list with one image, artist or link counts as the same as that value written as text, so you aren't asked about it again.
+
 ## [0.0.241] - 2026-12-29
 
 - The settings page has the same layout as Better Calendars and Better Tabs and Notes. Every setting is still there, and nothing you've set changes.

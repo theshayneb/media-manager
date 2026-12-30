@@ -1,7 +1,7 @@
 // Which Plex field fills which frontmatter property. No Obsidian imports, so it can be unit tested.
 import { fileNotesText, fileTagList, isSongNotesRow, isSongTagsRow, unionTags } from './song-tags'
 import { tagValue } from './id3'
-import { genresOf, isDocumentaryGenre, isStarted, isWatched, trackArtist, yearOf, type MediaKind, type PlexItem, type PlexTag } from './notes'
+import { genresOf, isDocumentaryGenre, isStarted, isWatched, trackArtist, withLink, yearOf, type MediaKind, type PlexItem, type PlexTag } from './notes'
 
 export type FieldSource =
   | 'genres' | 'summary' | 'tagline' | 'title' | 'originalTitle'
@@ -641,6 +641,20 @@ const LIST_SOURCES = new Set<FieldSource>([
   'styles', 'moods', 'developers', 'publishers', 'platforms', 'authors', 'steamCollections',
 ])
 
+/** Sources with one value that notes keep as a list (Image and Artist, by default). */
+const KEPT_AS_LIST = new Set<FieldSource>(['poster', 'artist'])
+
+/**
+ * A value as it's written in a note, for the property's source: an image or artist as a list (an
+ * empty one for none), and a link over a list of links as a list. Anything else is left as it is.
+ */
+export function writtenValue(mappings: PropertyMapping[], name: string, value: unknown, current?: unknown): unknown {
+  const sources = mappings.filter(m => m.name.trim() === name).map(m => m.source)
+  if (sources.some(s => KEPT_AS_LIST.has(s))) return Array.isArray(value) ? value : blank(value) ? [] : [value]
+  if (sources.includes('plexLink')) return withLink(current, value)
+  return value
+}
+
 /**
  * Frontmatter for a new note, in the configured order. Properties Plex has no value for are still
  * written, empty (an empty list for list properties), so they can be filled in by hand.
@@ -723,6 +737,11 @@ export function sameLyrics(a: unknown, b: unknown): boolean {
 }
 
 export function sameValue(current: unknown, value: unknown): boolean {
+  // One text and a list of it say the same, commas and all ("Tyler, The Creator").
+  if (Array.isArray(value) !== Array.isArray(current)) {
+    const [list, text] = Array.isArray(value) ? [value, current] : [current as unknown[], value]
+    if (list.length && loose(list.map(String).join(', ')) === loose(text)) return true
+  }
   if (Array.isArray(value) || Array.isArray(current)) return sameList(listOf(current), listOf(value))
   if (typeof value === 'number') {
     const n = typeof current === 'number' ? current : Number(String(current).trim())

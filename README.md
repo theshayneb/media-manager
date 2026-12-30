@@ -255,6 +255,7 @@ There's no separate command for this any more (since 0.0.194): tick properties u
 - **Ticked to start with**: empty values, durations written in hours, search-page links, genres (your kept ones plus the source's) and the source's type tag. Other differences start ticked only with "Start replacements ticked" on.
 - **Status**: offered ticked only if it moves forward, and never for books.
 - **Your rating**: offered both ways, unticked: Plex's into the note, or the note's to Plex.
+- **Image** and **Artist** are saved as lists. A **Link** can be text or a list, and stays the kind it is.
 - **Image**: a Plex poster is offered only for an empty image property. An image you linked yourself (`[[…]]` or `![[…]]`) is never offered to be replaced.
 - **Dates**: never made vaguer. A note's year-only date gives way to the source's full date from the same year.
 - **Lengths and page counts**: a source with no value (HowLongToBeat not answering, a book record without a page count) never empties yours, and a difference of 10% or less (at least 15 minutes, or 10 pages) isn't offered, since these numbers drift a little as people add to them. A length in another form (hours where minutes go) is still offered.
