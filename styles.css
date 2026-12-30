@@ -225,10 +225,6 @@
 }
 
 /* Items listed under "Skipped every time", indented under their heading. */
-.pmn-ignored-item {
-  padding-left: var(--size-4-4);
-}
-
 /* "Explain an item" pop-up. */
 .modal.pmn-explain {
   width: min(800px, 95vw);
@@ -349,69 +345,92 @@
   display: none;
 }
 
-/* Settings page: collapsible sections (Setup, Skipped every time). */
-.pmn-section {
-  margin: var(--size-4-3) 0;
-  border: 1px solid var(--background-modifier-border);
-  border-radius: var(--radius-m);
+/*
+ * Headings fold the settings under them. What's inside a heading lines up with
+ * the heading's text, one step further in per level. Obsidian pads headings but
+ * not the rows under them, so its padding is taken off.
+ */
+.vertical-tab-content .setting-item.setting-item-heading.pmn-settings-heading {
+  padding: var(--size-4-1) 0;
+  margin: var(--size-4-3) 0 var(--size-4-2);
 }
 
-.pmn-section-title {
+.vertical-tab-content .setting-item.setting-item-heading.pmn-settings-heading.is-nested {
+  margin-top: var(--size-4-1);
+}
+
+.vertical-tab-content .setting-item.setting-item-heading.pmn-settings-heading.is-collapsed {
+  margin-bottom: 0;
+}
+
+.pmn-settings-heading .setting-item-info {
+  cursor: pointer;
+  user-select: none;
+}
+
+.pmn-settings-heading .setting-item-info:focus-visible {
+  box-shadow: 0 0 0 2px var(--background-modifier-border-focus);
+  border-radius: var(--radius-s);
+}
+
+.pmn-settings-heading .setting-item-name {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   gap: var(--size-4-2);
-  padding: var(--size-4-3) var(--size-4-4);
-  cursor: pointer;
-  font-size: var(--h3-size);
-  font-weight: var(--font-semibold);
 }
 
-.pmn-section-desc {
-  color: var(--text-muted);
+.pmn-settings-heading.is-nested .setting-item-name {
   font-size: var(--font-ui-small);
-  font-weight: var(--font-normal);
 }
 
-.pmn-section-body {
-  padding: 0 var(--size-4-4) var(--size-4-3);
+.pmn-settings-heading .setting-item-description {
+  font-size: var(--font-ui-smaller);
+  padding-inline-start: calc(var(--icon-s) + var(--size-4-2));
 }
 
-/* A collapsible section inside another (Remembered choices). */
-.pmn-subsection > .pmn-section-title {
-  font-size: var(--font-ui-medium);
-  padding: var(--size-4-2) var(--size-4-3);
+/* In line with the switches of the settings below it. */
+.pmn-settings-heading .setting-item-control {
+  padding-inline-start: var(--size-4-2);
+  padding-inline-end: var(--size-4-4);
 }
 
-.pmn-subsection {
-  margin: var(--size-4-2) 0;
+.pmn-settings-chevron {
+  display: inline-flex;
+  flex: none;
+  color: var(--text-muted);
+  transition: transform 120ms ease;
 }
 
-/* A kind of media within a remembered-choices section. */
-.pmn-kind-heading .setting-item-name {
-  color: var(--text-accent);
+.pmn-settings-chevron svg {
+  width: var(--icon-s);
+  height: var(--icon-s);
 }
 
-/* Settings that belong to the one above them, or to a heading (Libraries). */
-.pmn-indent {
-  margin-left: var(--size-4-2);
-  padding-left: var(--size-4-4);
-  border-left: 2px solid var(--background-modifier-border);
+.pmn-settings-heading.is-collapsed .pmn-settings-chevron {
+  transform: rotate(-90deg);
 }
 
-/* One library in the settings. */
-.pmn-library {
-  margin: var(--size-4-2) 0;
+.pmn-settings-body {
+  margin-inline-start: calc(var(--icon-s) + var(--size-4-2));
 }
 
-.pmn-library-title {
-  padding: var(--size-4-2) 0;
-  cursor: pointer;
-  font-weight: var(--font-semibold);
+/* Phones: less room, so a smaller step. */
+.is-phone .pmn-settings-body {
+  margin-inline-start: var(--size-4-2);
 }
 
-.pmn-library-body {
-  padding-left: var(--size-4-4);
+.is-phone .pmn-settings-heading {
+  flex-direction: row;
+  align-items: center;
+}
+
+.is-phone .pmn-settings-heading .setting-item-control {
+  width: auto;
+}
+
+.pmn-settings-buttons {
+  display: flex;
+  gap: var(--size-4-2);
 }
 
 /* The approval pop-up's buttons wrap onto a second line rather than squeezing. */

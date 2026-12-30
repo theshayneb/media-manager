@@ -1,7 +1,7 @@
 // Reactions: how you felt about something when you finished it, kept in its note. No Obsidian
 // imports, so it can be unit tested; the pop-ups are in reaction-modal.ts and the vault work in sync.ts.
 
-/** The feelings offered to begin with (Settings → Reactions changes them). */
+/** The feelings offered to begin with (Settings → Daily check-in → More changes them). */
 export const DEFAULT_FEELINGS = ['confused', 'unsettled', 'bored', 'annoyed', 'moved', 'surprised', 'thoughtful', 'sad', 'happy']
 
 /** The themes offered to begin with: the ones in your note templates. */

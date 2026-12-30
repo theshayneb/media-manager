@@ -1,4 +1,4 @@
-import { App, normalizePath, Notice, Platform, PluginSettingTab, Setting } from 'obsidian'
+import { App, normalizePath, Notice, Platform, PluginSettingTab, setIcon, Setting } from 'obsidian'
 import type PlexMediaNotesPlugin from './main'
 import { cleanOmdbKey } from './discover-data'
 import { testGoogleBooks, testOmdbKey } from './discover'
@@ -63,11 +63,27 @@ function targetChoices(key: string): [string, string][] {
     only ? target === only || target === 'skip' : target !== 'game' && target !== 'book')
 }
 
+/** Which settings headings are folded, on this device (local storage). */
+const FOLDED_SETTINGS = 'pmn-folded-settings'
+
+/** Each connection, library, "More" and long list starts closed; the main headings are open. */
+function startsClosed(key: string): boolean {
+  return key === 'remembered' || (key.includes('/') && !/^remembered\/[^/]+\/./.test(key))
+}
+
+/** "Saved: OMDb, SteamGridDB. Not set: ListenBrainz.", without showing any key. */
+function savedText(connections: [name: string, value: string | undefined][]): string {
+  const saved = connections.filter(([, value]) => value).map(([name]) => name)
+  const missing = connections.filter(([, value]) => !value).map(([name]) => name)
+  return [saved.length && `Saved: ${saved.join(', ')}.`, missing.length && `Not set: ${missing.join(', ')}.`].filter(Boolean).join(' ')
+}
+
+/** The parts of the page that the settings about syncing, daily notes and the check-in are drawn in. */
+type Slots = Record<'device' | 'sync' | 'syncMore' | 'checkIn' | 'checkInAsk' | 'checkInEnd' | 'checkInMore' | 'daily' | 'dailyMore' | 'plex' | 'plexMore', HTMLElement>
+
 export class PlexNotesSettingTab extends PluginSettingTab {
-  /** Library sections the user has expanded, kept open across redraws. */
-  private readonly openLibraries = new Set<string>()
-  /** Collapsible sections the user has opened (Setup, All libraries, Merged, Skipped every time). */
-  private readonly openSections = new Set<string>()
+  /** The headings now on the page, for "Expand all" and "Collapse all". */
+  private pmnHeadings: { key: string, show: (open: boolean) => void }[] = []
 
   constructor(app: App, private readonly plugin: PlexMediaNotesPlugin) {
     super(app, plugin)
@@ -81,32 +97,114 @@ export class PlexNotesSettingTab extends PluginSettingTab {
     const { containerEl } = this
     containerEl.empty()
 
-    this.displaySetup(this.section(containerEl, 'setup', 'Connections', 'Plex, Steam and the other sources, with a test for each.'))
-    this.displaySyncing(this.section(containerEl, 'syncing', 'Syncing', 'What a sync may change in your notes, and when.'))
-    this.displayNewNotes(this.section(containerEl, 'general', 'New notes', 'Genres, file names and images, in every library.'))
-    this.displayReactions(this.section(containerEl, 'reactions', 'Reactions', 'How you felt about what you finished: the words to tap, and where they go.'))
-    this.displayLibraries(containerEl)
-    this.displayRemembered(this.section(containerEl, 'remembered', 'Remembered choices', 'What the plugin remembers from your answers in pop-ups, to forget.'))
+    containerEl.addClass('pmn-settings')
+    this.pmnHeadings = []
+    const buttons = containerEl.createDiv({ cls: 'pmn-settings-buttons' })
+    buttons.createEl('button', { text: 'Expand all' }).addEventListener('click', () => this.setAllOpen(true))
+    buttons.createEl('button', { text: 'Collapse all' }).addEventListener('click', () => this.setAllOpen(false))
+
+    // The headings first, in the page's order; each setting is then drawn under its own.
+    const device = this.heading(containerEl, 'device', 'This device', { desc: 'Not synced, so each device can be set differently.' })
+    this.displayConnections(this.heading(containerEl, 'connections', 'Connections'))
+    this.displayLibraries(this.heading(containerEl, 'libraries', 'Libraries', { desc: 'What each library holds, where its notes go and what they contain.' }))
+    const sync = this.heading(containerEl, 'syncing', 'Syncing', { desc: 'What a sync may change in your notes.' })
+    const checkIn = this.heading(containerEl, 'check-in', 'Daily check-in', { desc: 'One time a day for everything waiting for your answer, and how what you finished felt.' })
+    const daily = this.heading(containerEl, 'daily', 'Daily notes', { desc: 'What you watched and read, added to that day\'s note.' })
+    const plex = this.heading(containerEl, 'plex', 'Plex playlist and collections')
+    const at: Slots = {
+      device,
+      sync: sync.createDiv(),
+      syncMore: this.more(sync, 'syncing'),
+      checkIn: checkIn.createDiv(),
+      checkInAsk: checkIn.createDiv(),
+      checkInEnd: checkIn.createDiv(),
+      checkInMore: this.more(checkIn, 'check-in'),
+      daily: daily.createDiv(),
+      dailyMore: this.more(daily, 'daily'),
+      plex: plex.createDiv(),
+      plexMore: this.more(plex, 'plex'),
+    }
+    this.displaySyncing(at)
+    this.displayReactions(at)
+    this.displayPlexLists(at)
+    this.displayRemembered(this.heading(containerEl, 'remembered', 'Remembered choices', { desc: 'What the plugin remembers from your answers in pop-ups, to forget.' }))
+    const advanced = this.heading(containerEl, 'advanced', 'Advanced')
+    this.displayNewNotes(this.heading(advanced, 'advanced/new-notes', 'Genres, file names and images', { level: 2, desc: 'For new notes in every library.' }))
   }
 
-  /** A collapsible section, closed until opened and kept as it was across redraws. */
-  private section(parent: HTMLElement, key: string, title: string, desc?: string, cls?: string): HTMLElement {
-    const details = parent.createEl('details', { cls: cls ? ['pmn-section', cls] : 'pmn-section' })
-    details.open = this.openSections.has(key)
-    details.addEventListener('toggle', () => {
-      if (details.open) this.openSections.add(key)
-      else this.openSections.delete(key)
+  /**
+   * A heading that folds what's under it; returns the element to draw that in. What's folded is
+   * remembered under `key` on this device (local storage), not synced.
+   */
+  private heading(parent: HTMLElement, key: string, name: string, options: { level?: 1 | 2 | 3, desc?: string } = {}): HTMLElement {
+    const { level = 1, desc } = options
+    const setting = new Setting(parent).setName(name).setHeading().setClass('pmn-settings-heading')
+    if (level > 1) setting.setClass('is-nested')
+    if (desc) setting.setDesc(desc)
+    const chevron = createSpan({ cls: 'pmn-settings-chevron' })
+    setIcon(chevron, 'chevron-down')
+    setting.nameEl.prepend(chevron)
+    const body = parent.createDiv({ cls: 'pmn-settings-body' })
+
+    const button = setting.infoEl
+    button.setAttr('role', 'button')
+    button.setAttr('tabindex', '0')
+    let open = true
+    const show = (value: boolean) => {
+      open = value
+      body.toggle(open)
+      setting.settingEl.toggleClass('is-collapsed', !open)
+      button.setAttr('aria-expanded', String(open))
+    }
+    show(!(this.folded()[key] ?? startsClosed(key)))
+    const flip = () => {
+      show(!open)
+      this.app.saveLocalStorage(FOLDED_SETTINGS, { ...this.folded(), [key]: !open })
+    }
+    button.addEventListener('click', flip)
+    button.addEventListener('keydown', e => {
+      if (e.key !== 'Enter' && e.key !== ' ') return
+      e.preventDefault()
+      flip()
     })
-    const summary = details.createEl('summary', { cls: 'pmn-section-title' })
-    summary.createSpan({ text: title })
-    if (desc) summary.createSpan({ cls: 'pmn-section-desc', text: desc })
-    return details.createDiv('pmn-section-body')
+    this.pmnHeadings.push({ key, show })
+    return body
+  }
+
+  /** The rarely needed settings of one part of the page. */
+  private more(parent: HTMLElement, key: string): HTMLElement {
+    return this.heading(parent, `${key}/more`, 'More', { level: 3 })
+  }
+
+  /** Which headings were folded (true) or unfolded (false) on this device. */
+  private folded(): Record<string, boolean> {
+    const stored: unknown = this.app.loadLocalStorage(FOLDED_SETTINGS)
+    return stored && typeof stored === 'object' ? stored as Record<string, boolean> : {}
+  }
+
+  private setAllOpen(open: boolean): void {
+    const folded = { ...this.folded() }
+    for (const { key, show } of this.pmnHeadings) {
+      show(open)
+      folded[key] = !open
+    }
+    this.app.saveLocalStorage(FOLDED_SETTINGS, folded)
   }
 
   /** Everything needed to reach Plex, Steam and the databases "Add something new" searches. */
-  private displaySetup(el: HTMLElement): void {
+  private displayConnections(parent: HTMLElement): void {
+    const { settings } = this.plugin
+    const { steam } = settings
+    this.displayPlex(this.heading(parent, 'connections/plex', 'Plex', { level: 2, desc: savedText([['server address', settings.serverUrl], ['token', settings.token]]) }))
+    this.displaySteam(this.heading(parent, 'connections/steam', 'Steam', { level: 2, desc: savedText([['API key', steam.apiKey], ['account', steam.account]]) }))
+    this.displayOtherSources(this.heading(parent, 'connections/other', 'Covers, movies, books and music', {
+      level: 2,
+      desc: savedText([['SteamGridDB', steam.gridKey], ['OMDb', settings.omdbKey], ['Google Books', settings.googleBooksKey], ['ListenBrainz', settings.listenbrainzUser]]),
+    }))
+  }
+
+  private displayPlex(el: HTMLElement): void {
     const settings = this.plugin.settings
-    new Setting(el).setName('Plex server').setHeading()
 
     new Setting(el)
       .setName('Server address')
@@ -151,15 +249,9 @@ export class PlexNotesSettingTab extends PluginSettingTab {
             button.setDisabled(false)
           }
         }))
-
-    this.displaySteam(el)
-    this.displayOtherSources(el)
   }
 
-  private displayLibraries(parent: HTMLElement): void {
-    new Setting(parent).setName('Libraries').setHeading()
-    const el = parent.createDiv('pmn-indent')
-
+  private displayLibraries(el: HTMLElement): void {
     new Setting(el)
       .setDesc('Load your Plex libraries, then open each one (and the Steam and books libraries) to choose what it holds, where its notes go and what they contain.')
       .addButton(button => button
@@ -177,18 +269,17 @@ export class PlexNotesSettingTab extends PluginSettingTab {
           }
         }))
 
-    for (const [key, lib] of Object.entries(this.plugin.settings.libraries)) this.displayLibrary(el, key, lib)
+    const libraries = Object.entries(this.plugin.settings.libraries)
+    const skipped = libraries.filter(([, lib]) => lib.target === 'skip')
+    for (const [key, lib] of libraries) if (lib.target !== 'skip') this.displayLibrary(el, key, lib)
+    if (!skipped.length) return
+    const skippedEl = this.heading(el, 'libraries/skipped', `Skipped libraries (${skipped.length})`, { level: 2, desc: 'These get no notes.' })
+    for (const [key, lib] of skipped) this.displayLibrary(skippedEl, key, lib)
   }
 
   private displayLibrary(parent: HTMLElement, key: string, lib: LibrarySetting): void {
-    const details = parent.createEl('details', { cls: 'pmn-library' })
-    details.open = this.openLibraries.has(key)
-    details.addEventListener('toggle', () => {
-      if (details.open) this.openLibraries.add(key)
-      else this.openLibraries.delete(key)
-    })
-    details.createEl('summary', { cls: 'pmn-library-title', text: `${lib.title} (${TARGET_LABELS[lib.target]})` })
-    const el = details.createDiv('pmn-library-body')
+    const body = this.heading(parent, `library/${key}`, lib.title, { level: 2, desc: lib.target === 'skip' ? undefined : `${TARGET_LABELS[lib.target]} · ${lib.folder}` })
+    const el = body.createDiv()
 
     new Setting(el)
       .setName('Type')
@@ -204,6 +295,8 @@ export class PlexNotesSettingTab extends PluginSettingTab {
           })
       })
     if (lib.target === 'skip') return
+    const propertiesEl = this.heading(body, `library/${key}/properties`, 'Properties', { level: 3 })
+    const more = this.more(body, `library/${key}`)
     const kind = lib.target
     const music = kind === 'music'
     const game = kind === 'game'
@@ -235,7 +328,7 @@ export class PlexNotesSettingTab extends PluginSettingTab {
           await this.save()
         }))
 
-    new Setting(el)
+    new Setting(more)
       .setName('Recognise existing notes by')
       .setDesc('How a note already in the folder is recognised as this item, so no second note is made. The link is the Plex address or Steam Store page in the note. Case, accents and punctuation are ignored in names. A note linking to a different item never matches by name.')
       .addDropdown(dropdown => {
@@ -250,7 +343,7 @@ export class PlexNotesSettingTab extends PluginSettingTab {
 
     new Setting(el)
       .setName('Genres to leave out')
-      .setDesc('Genres never written in this library, even ones in "Genres to keep" (under New notes). Separate them with commas.')
+      .setDesc('Genres never written in this library, even ones in "Genres to keep" (under Advanced). Separate them with commas.')
       .addText(text => text
         .setPlaceholder('For example romance, horror')
         .setValue((lib.leaveOutGenres ?? []).join(', '))
@@ -259,19 +352,18 @@ export class PlexNotesSettingTab extends PluginSettingTab {
           await this.save()
         }))
 
-    this.displayProperties(el, lib)
+    this.displayProperties(propertiesEl, lib)
 
-    new Setting(el).setName('Status and tag values').setHeading()
     const defaults = defaultValues(kind)
     if (book) {
-      this.addValueSetting(el, 'New book', 'For "Watched or played status": the status a new book note starts with.',
+      this.addValueSetting(more, 'New book', 'For "Watched or played status": the status a new book note starts with.',
         () => lib.values.unwatched, v => { lib.values.unwatched = v || defaults.unwatched })
     } else if (game) {
-      this.addValueSetting(el, 'Played', 'For "Watched or played status": a game with any playtime. Steam can\'t tell when a game is finished, so set that by hand.',
+      this.addValueSetting(more, 'Played', 'For "Watched or played status": a game with any playtime. Steam can\'t tell when a game is finished, so set that by hand.',
         () => lib.values.started, v => { lib.values.started = v || defaults.started })
-      this.addValueSetting(el, 'Not played', 'For "Watched or played status": a game never played.',
+      this.addValueSetting(more, 'Not played', 'For "Watched or played status": a game never played.',
         () => lib.values.unwatched, v => { lib.values.unwatched = v || defaults.unwatched })
-      new Setting(el)
+      new Setting(more)
         .setName('Status from Steam collections')
         .setDesc('One per line, "collection: status". A game in one of these Steam collections gets that status instead of the played or not played one, the first line that applies winning. A line ending in "(until started)" only counts for a game you haven\'t started (no playtime, and its status empty or not played), so a started game is never set back to, say, planned. A sync asks before changing a note\'s status this way, even backwards (say, completed to revisit); one you leave unticked isn\'t offered again until the collection changes. Collections are only read on a computer with Steam.')
         .addTextArea(text => {
@@ -284,19 +376,18 @@ export class PlexNotesSettingTab extends PluginSettingTab {
             })
         })
     } else if (!music) {
-      this.addValueSetting(el, 'Watched', 'For "Watched or played status": a movie that has been played, or a show with every episode watched.',
+      this.addValueSetting(more, 'Watched', 'For "Watched or played status": a movie that has been played, or a show with every episode watched.',
         () => lib.values.watched, v => { lib.values.watched = v || defaults.watched })
-      this.addValueSetting(el, 'Started', 'For "Watched or played status": a movie stopped part way, or a show with some episodes watched.',
+      this.addValueSetting(more, 'Started', 'For "Watched or played status": a movie stopped part way, or a show with some episodes watched.',
         () => lib.values.started, v => { lib.values.started = v || defaults.started })
-      this.addValueSetting(el, 'Not watched', 'For "Watched or played status": everything else.',
+      this.addValueSetting(more, 'Not watched', 'For "Watched or played status": everything else.',
         () => lib.values.unwatched, v => { lib.values.unwatched = v || defaults.unwatched })
     }
-    this.addValueSetting(el, 'Type tag', 'For "Type tag".',
+    this.addValueSetting(more, 'Type tag', 'For "Type tag".',
       () => lib.values.tag, v => { lib.values.tag = v || defaults.tag })
   }
 
   private displayProperties(el: HTMLElement, lib: LibrarySetting): void {
-    new Setting(el).setName('Properties').setHeading()
     el.createEl('p', {
       cls: 'setting-item-description',
       text: 'What new notes contain, in this order. On each row: the property\'s name in your notes (start typing to pick one already in your vault), then where its value comes from (the source is in brackets). Ones the source has no value for are left empty. Switch on a row\'s toggle to also fill it in on existing notes where it\'s missing or empty.',
@@ -405,11 +496,12 @@ export class PlexNotesSettingTab extends PluginSettingTab {
           await this.save()
         }))
 
-    const preview = new Setting(containerEl).setName('Characters in file names')
+    const charsEl = this.heading(containerEl, 'advanced/new-notes/characters', 'Characters in file names', { level: 3 })
+    const preview = charsEl.createEl('p', { cls: 'setting-item-description' })
     const updatePreview = () => {
       const naming = { format: '{{title}}', replacements: settings.fileNameReplacements }
       const examples = PREVIEW_ITEMS.map(item => `${item.title} → ${renderFileName(naming, item)}`)
-      preview.setDesc(`These characters can't be in file names. Choose what each becomes, or leave it empty to drop it. For example: ${examples.join(';  ')}`)
+      preview.setText(`These characters can't be in file names. Choose what each becomes, or leave it empty to drop it. For example: ${examples.join(';  ')}`)
     }
     updatePreview()
 
@@ -417,7 +509,6 @@ export class PlexNotesSettingTab extends PluginSettingTab {
       ...REPLACEABLE_CHARS.map(char => ({ key: char, label: `Replace ${char}` })),
       { key: 'other', label: `Replace ${OTHER_CHARS}` },
     ]
-    const charsEl = containerEl.createDiv('pmn-indent')
     for (const { key, label } of chars) {
       new Setting(charsEl)
         .setName(label)
@@ -446,23 +537,23 @@ export class PlexNotesSettingTab extends PluginSettingTab {
       })
   }
 
-  private displayReactions(containerEl: HTMLElement): void {
+  private displayReactions(at: Slots): void {
     const settings = this.plugin.settings
-    new Setting(containerEl)
+    new Setting(at.checkInAsk)
       .setName('Point out what you finish')
       .setDesc('After each background update, a notice lists the movies and shows (once every episode is watched) you finished lately, to react to. "React to what you just finished" and "React to this note" work either way.')
       .addToggle(toggle => toggle.setValue(settings.reactionInbox).onChange(async value => {
         settings.reactionInbox = value
         await this.save()
       }))
-    new Setting(containerEl)
+    new Setting(at.checkInAsk)
       .setName('Ask about every episode and game day')
       .setDesc('"Just finished" also lists each day you watched a show, with that day\'s episodes, whether or not the show is finished, and each day you played a game (Steam playtime going up, or a game linked in that day\'s daily note), with how long, so you can say how it felt. Off, a show is only listed once every episode is watched, and a game once it\'s in a completed or abandoned Steam collection.')
       .addToggle(toggle => toggle.setValue(settings.reactToEpisodes).onChange(async value => {
         settings.reactToEpisodes = value
         await this.save()
       }))
-    const words = (name: string, desc: string, get: () => string[], set: (words: string[]) => void) => new Setting(containerEl)
+    const words = (name: string, desc: string, get: () => string[], set: (words: string[]) => void) => new Setting(at.checkInMore)
       .setName(name)
       .setDesc(desc)
       .addTextArea(text => {
@@ -475,7 +566,7 @@ export class PlexNotesSettingTab extends PluginSettingTab {
     words('Feelings to choose from', 'One per line. Taking one out only stops it being offered: notes that have it keep it.', () => settings.feelings, list => { settings.feelings = list })
     words('Themes to choose from', 'One per line. The pop-up also has a box for a theme of your own, just for that note. Taking one out only stops it being offered.', () => settings.reactionThemes, list => { settings.reactionThemes = list })
     words('Tags to choose from', 'Your own tags offered with them (added to the note\'s tags), one per line.', () => settings.reactionTags, list => { settings.reactionTags = list })
-    const property = (name: string, get: () => string, set: (value: string) => void, fallback: string) => new Setting(containerEl)
+    const property = (name: string, get: () => string, set: (value: string) => void, fallback: string) => new Setting(at.checkInMore)
       .setName(name)
       .addText(text => text.setPlaceholder(fallback).setValue(get()).onChange(async value => {
         set(value.trim() || fallback)
@@ -487,20 +578,19 @@ export class PlexNotesSettingTab extends PluginSettingTab {
     property('Why property', () => settings.whyProperty, value => { settings.whyProperty = value }, 'Why')
   }
 
-  private displaySyncing(containerEl: HTMLElement): void {
+  private displaySyncing(at: Slots): void {
     const settings = this.plugin.settings
 
-    new Setting(containerEl)
+    new Setting(at.daily)
       .setName('Watched episodes in daily notes')
-      .setDesc('After each sync (and with the background update), the TV episodes you watched in Plex are added to that day\'s daily note, under the line below: "▶️ [[Show]]: S02E05 – Title", one line per show, a second episode that day added to its line. Nothing in the note is changed or removed, nothing is added twice, and a daily note that doesn\'t exist isn\'t created (its day is tried again later, for up to a week).')
+      .setDesc('After each sync (and with the background update), the TV episodes you watched in Plex are added to that day\'s daily note, under the line set in "More" below: "▶️ [[Show]]: S02E05 – Title", one line per show, a second episode that day added to its line. Nothing in the note is changed or removed, nothing is added twice, and a daily note that doesn\'t exist isn\'t created (its day is tried again later, for up to a week).')
       .addToggle(toggle => toggle
         .setValue(settings.dailyEpisodes)
         .onChange(async value => {
           settings.dailyEpisodes = value
           await this.save()
         }))
-    new Setting(containerEl)
-      .setClass('pmn-indent')
+    new Setting(at.dailyMore)
       .setName('Under the line')
       .setDesc('The daily note line episodes go under (and under the empty quote line right below it), as its text without quote markers, such as "[!writing] Journaling".')
       .addText(text => text
@@ -510,8 +600,7 @@ export class PlexNotesSettingTab extends PluginSettingTab {
           settings.dailyAnchor = value.trim() || '[!writing] Journaling'
           await this.save()
         }))
-    new Setting(containerEl)
-      .setClass('pmn-indent')
+    new Setting(at.dailyMore)
       .setName('Quote markers')
       .setDesc('What each episode line starts with, before "- ▶️", such as "> >".')
       .addText(text => text
@@ -521,8 +610,7 @@ export class PlexNotesSettingTab extends PluginSettingTab {
           settings.dailyQuote = value.trim()
           await this.save()
         }))
-    new Setting(containerEl)
-      .setClass('pmn-indent')
+    new Setting(at.dailyMore)
       .setName('Link in a property')
       .setDesc('Every movie and show watched that day is also linked in this property of the daily note, added to what\'s there. Leave empty for none.')
       .addText(text => text
@@ -532,8 +620,7 @@ export class PlexNotesSettingTab extends PluginSettingTab {
           settings.dailyRelated = value.trim()
           await this.save()
         }))
-    new Setting(containerEl)
-      .setClass('pmn-indent')
+    new Setting(at.daily)
       .setName('Books you read')
       .setDesc('Also offer the books you read for that property: a book counts when its page count in the book reader goes up while it\'s open on this device. Reading that goes past midnight counts for the day you started.')
       .addToggle(toggle => toggle
@@ -542,8 +629,7 @@ export class PlexNotesSettingTab extends PluginSettingTab {
           settings.relatedBooks = value
           await this.save()
         }))
-    new Setting(containerEl)
-      .setClass('pmn-indent')
+    new Setting(at.dailyMore)
       .setName('Activity for a book you read')
       .setDesc('Added to the end of the daily note\'s list property named on the right when you add a book you read to its links, unless it\'s already there. Leave the activity empty for none.')
       .addText(text => text
@@ -560,8 +646,7 @@ export class PlexNotesSettingTab extends PluginSettingTab {
           settings.activitiesProperty = value.trim()
           await this.save()
         }))
-    new Setting(containerEl)
-      .setClass('pmn-indent')
+    new Setting(at.dailyMore)
       .setName('Daily notes folder and date format')
       .setDesc('Leave empty to use the settings of Obsidian\'s daily notes plugin. The format is the file name\'s, such as "YYYY-MM-DD".')
       .addText(text => text
@@ -579,7 +664,7 @@ export class PlexNotesSettingTab extends PluginSettingTab {
           await this.save()
         }))
 
-    new Setting(containerEl)
+    new Setting(at.daily)
       .setName('Bedtime shows')
       .setDesc('Episodes of these shows watched between these times (someone else\'s bedtime viewing) aren\'t counted anywhere: not in daily notes, the dashboard\'s insights and habits, or what you just finished. One show per line; watched at other times, they count as usual.')
       .addTextArea(text => {
@@ -589,8 +674,7 @@ export class PlexNotesSettingTab extends PluginSettingTab {
           await this.save()
         })
       })
-    new Setting(containerEl)
-      .setClass('pmn-indent')
+    new Setting(at.daily)
       .setName('Between')
       .setDesc('24-hour times, such as 22:00 and 07:00 (overnight is fine).')
       .addText(text => text
@@ -608,7 +692,7 @@ export class PlexNotesSettingTab extends PluginSettingTab {
           await this.save()
         }))
 
-    new Setting(containerEl)
+    new Setting(at.sync)
       .setName('Ask before every change')
       .setDesc('Show each new note, and each change to an existing one, in a pop-up to approve, untick or edit first. Checks against sources always ask.')
       .addToggle(toggle => toggle
@@ -618,7 +702,7 @@ export class PlexNotesSettingTab extends PluginSettingTab {
           await this.save()
         }))
 
-    new Setting(containerEl)
+    new Setting(at.sync)
       .setName('Start replacements ticked')
       .setDesc('When a pop-up offers to replace a value already in a note, it starts ticked, so applying uses it. Switched off, only clear-cut fixes start ticked (empty values, durations in hours, search links, genres) and other differences are kept unless you tick them.')
       .addToggle(toggle => toggle
@@ -628,7 +712,7 @@ export class PlexNotesSettingTab extends PluginSettingTab {
           await this.save()
         }))
 
-    new Setting(containerEl)
+    new Setting(at.sync)
       .setName('Rename notes to the file name format')
       .setDesc('Each sync renames existing notes whose name doesn\'t follow their library\'s file name format (for example, adding the year). A note that could belong to more than one item is left alone.')
       .addToggle(toggle => toggle
@@ -638,7 +722,7 @@ export class PlexNotesSettingTab extends PluginSettingTab {
           await this.save()
         }))
 
-    new Setting(containerEl)
+    new Setting(at.sync)
       .setName('Update play counts')
       .setDesc('Each sync copies play counts (and games\' playtime) from Plex and Steam into existing notes.')
       .addToggle(toggle => toggle
@@ -649,7 +733,7 @@ export class PlexNotesSettingTab extends PluginSettingTab {
           this.refresh()
         }))
 
-    new Setting(containerEl)
+    new Setting(at.sync)
       .setName('Update ratings from Plex')
       .setDesc('Each sync copies a rating you changed in Plex into the note. A rating you changed in the note is never overwritten, and a note keeps its rating when Plex has none.')
       .addToggle(toggle => toggle
@@ -660,7 +744,7 @@ export class PlexNotesSettingTab extends PluginSettingTab {
           this.refresh()
         }))
 
-    new Setting(containerEl)
+    new Setting(at.sync)
       .setName('Send ratings to Plex')
       .setDesc('When you change a rating in a note, or Plex has none, the pop-ups of syncs and the daily check-in offer to send it to Plex (so only with "Ask before every change" on).')
       .addToggle(toggle => toggle
@@ -670,7 +754,7 @@ export class PlexNotesSettingTab extends PluginSettingTab {
           await this.save()
         }))
 
-    new Setting(containerEl)
+    new Setting(at.syncMore)
       .setName('All ratings are in the star scale')
       .setDesc('Every note\'s rating is already 💣 ⭐⭐ ⭐⭐⭐ ⭐⭐⭐⭐ 🩷, so pop-ups never offer to convert one. Turn off only to bring back the offers for notes still in an older scale.')
       .addToggle(toggle => toggle
@@ -680,7 +764,7 @@ export class PlexNotesSettingTab extends PluginSettingTab {
           await this.save()
         }))
 
-    new Setting(containerEl)
+    new Setting(at.sync)
       .setName('Move statuses forward')
       .setDesc('Each sync moves a note\'s status forward as you watch or play: not watched, then started, then watched (games: not played, then played), using each library\'s status values. It never moves back, and a status of your own (such as revisit) is never changed.')
       .addToggle(toggle => toggle
@@ -693,7 +777,7 @@ export class PlexNotesSettingTab extends PluginSettingTab {
 
     const kept = [settings.updatePlayCounts && 'play counts', settings.updateRatings && 'ratings', settings.updateStatus && 'statuses'].filter(Boolean)
     if (kept.length) {
-      new Setting(containerEl)
+      new Setting(at.sync)
         .setName('Update in the background')
         .setDesc(`Also update ${kept.join(' and ').replace(/ and (?=.* and )/, ', ')} (and Steam collections) while Obsidian is open. Nothing else happens in the background; new notes are only made when you sync.`)
         .addDropdown(dropdown => {
@@ -707,7 +791,7 @@ export class PlexNotesSettingTab extends PluginSettingTab {
             })
         })
     }
-    new Setting(containerEl)
+    new Setting(at.device)
       .setName('Run background tasks on this device')
       .setDesc('Background updates, the daily check-in and the weekly automatic collections and playlist only start on their own on devices where this is on. It\'s set for each device (on for computers, off for phones and tablets to begin with), so one device that\'s always open can do it for all. Syncs and commands you start yourself work everywhere.')
       .addToggle(toggle => toggle
@@ -716,7 +800,7 @@ export class PlexNotesSettingTab extends PluginSettingTab {
           this.plugin.setBackgroundHere(value)
           if (value) void this.plugin.updatePlayCountsIfDue()
         }))
-    new Setting(containerEl)
+    new Setting(at.checkIn)
       .setName('Daily check-in')
       .setDesc('A 24-hour time, such as 19:00. Background updates then ask you nothing; everything waiting for your yes (play counts and playtimes to approve, links for your daily notes\' Related, what you finished) is asked once a day, from this time on, one pop-up after another. The command "Check in now" asks straight away. Leave it empty to be asked at every background update.')
       .addText(text => text
@@ -726,7 +810,7 @@ export class PlexNotesSettingTab extends PluginSettingTab {
           settings.checkInAt = value.trim()
           await this.save()
         }))
-    new Setting(containerEl)
+    new Setting(at.checkInEnd)
       .setName('End the check-in with the Swarm review')
       .setDesc('Opens Better Calendars\' "Catch up on Swarm history" as the check-in\'s last step, and waits until you close it. Skipped on a device where Better Calendars isn\'t enabled.')
       .addToggle(toggle => toggle
@@ -735,7 +819,7 @@ export class PlexNotesSettingTab extends PluginSettingTab {
           settings.checkInSwarm = value
           await this.save()
         }))
-    new Setting(containerEl)
+    new Setting(at.checkInEnd)
       .setName('End the check-in with the journal')
       .setDesc('Opens Better Calendars\' evening check-in (how the day felt, one thing about it, one good thing) as the very last step, after the Swarm review, and waits until you close it. Skipped on a device where Better Calendars isn\'t enabled.')
       .addToggle(toggle => toggle
@@ -748,8 +832,6 @@ export class PlexNotesSettingTab extends PluginSettingTab {
 
   private displaySteam(containerEl: HTMLElement): void {
     const steam = this.plugin.settings.steam
-    new Setting(containerEl).setName('Steam').setHeading()
-
     const changed = async () => {
       ensureSteamLibrary(this.plugin.settings)
       await this.save()
@@ -783,32 +865,6 @@ export class PlexNotesSettingTab extends PluginSettingTab {
           steam.includeFreeGames = value
           await this.save()
         }))
-    new Setting(containerEl)
-      .setName('SteamGridDB API key')
-      .setDesc('Optional. You can get a free key in your SteamGridDB profile preferences. With a key, the approval pop-up also offers covers from SteamGridDB to pick from, along with the Steam and HowLongToBeat covers. HowLongToBeat times need no key. They are looked up by name for the properties that use them, which are in the game defaults.')
-      .addText(text => {
-        text.inputEl.type = 'password'
-        text.setValue(steam.gridKey ?? '').onChange(async value => {
-          steam.gridKey = value.trim()
-          await this.save()
-        })
-      })
-      .addButton(button => button.setButtonText('Test').onClick(async () => {
-        const key = (steam.gridKey ?? '').trim()
-        if (!key) {
-          new Notice('Paste your SteamGridDB API key first')
-          return
-        }
-        button.setDisabled(true)
-        try {
-          const covers = await steamGridCovers(key, 620)
-          new Notice(`SteamGridDB: the key works (${covers.length} covers for Portal 2)`, 8000)
-        } catch (err) {
-          new Notice(`SteamGridDB: ${errorMessage(err)}`, 10000)
-        } finally {
-          button.setDisabled(false)
-        }
-      }))
     new Setting(containerEl)
       .setName('Steam folder')
       .setDesc('Desktop only, for the "Games: your Steam collections" source: where Steam is installed on this computer, if it isn\'t in the usual place (Program Files on Windows, Application Support on a Mac). Your collections are read from Steam\'s own files there.')
@@ -846,11 +902,37 @@ export class PlexNotesSettingTab extends PluginSettingTab {
   /** Keys for the databases "Add something new" searches. */
   private displayOtherSources(containerEl: HTMLElement): void {
     const settings = this.plugin.settings
-    new Setting(containerEl).setName('Other sources').setHeading()
+    const steam = settings.steam
     containerEl.createEl('p', {
       cls: 'setting-item-description',
       text: '"Add a movie, show, game or book" searches OMDb (movies and shows), Steam and HowLongToBeat (games) and Open Library (books, with summaries and dates from Google Books). Checks use them too.',
     })
+    new Setting(containerEl)
+      .setName('SteamGridDB API key')
+      .setDesc('Optional. You can get a free key in your SteamGridDB profile preferences. With a key, the approval pop-up also offers covers from SteamGridDB to pick from, along with the Steam and HowLongToBeat covers. HowLongToBeat times need no key. They are looked up by name for the properties that use them, which are in the game defaults.')
+      .addText(text => {
+        text.inputEl.type = 'password'
+        text.setValue(steam.gridKey ?? '').onChange(async value => {
+          steam.gridKey = value.trim()
+          await this.save()
+        })
+      })
+      .addButton(button => button.setButtonText('Test').onClick(async () => {
+        const key = (steam.gridKey ?? '').trim()
+        if (!key) {
+          new Notice('Paste your SteamGridDB API key first')
+          return
+        }
+        button.setDisabled(true)
+        try {
+          const covers = await steamGridCovers(key, 620)
+          new Notice(`SteamGridDB: the key works (${covers.length} covers for Portal 2)`, 8000)
+        } catch (err) {
+          new Notice(`SteamGridDB: ${errorMessage(err)}`, 10000)
+        } finally {
+          button.setDisabled(false)
+        }
+      }))
     new Setting(containerEl)
       .setName('OMDb API key')
       .setDesc('Needed for movies and TV shows. Get a free key at omdbapi.com, good for 1,000 searches a day. Paste the key or the link from OMDb\'s email; spaces and other stray characters are removed.')
@@ -890,14 +972,19 @@ export class PlexNotesSettingTab extends PluginSettingTab {
           settings.listenbrainzUser = value.trim()
           await this.save()
         }))
-    new Setting(containerEl)
+  }
+
+  /** The playlist and collections the plugin makes in Plex. */
+  private displayPlexLists(at: Slots): void {
+    const settings = this.plugin.settings
+    new Setting(at.plex)
       .setName('Revisit playlist every week')
       .setDesc('Makes a playlist in Plex called "Revisit" again each week: 50 songs you haven\'t played in six months that sound like your ⭐⭐⭐⭐ and 🩷 ones. It needs Plex Pass and sonic analysis switched on for your music library. Make it any time with the command "Make the Revisit playlist in Plex" or on the media dashboard.')
       .addToggle(toggle => toggle.setValue(settings.revisitWeekly).onChange(async value => {
         settings.revisitWeekly = value
         await this.save()
       }))
-    new Setting(containerEl)
+    new Setting(at.plexMore)
       .setName('Property naming collections')
       .setDesc('The property in movie and show notes that names the Plex collections they go in. After a sync, collections it names that would change in Plex are offered, to send.')
       .addText(text => text
@@ -907,7 +994,7 @@ export class PlexNotesSettingTab extends PluginSettingTab {
           settings.collectionsProperty = value.trim()
           await this.save()
         }))
-    new Setting(containerEl)
+    new Setting(at.plex)
       .setName('Automatic collections in Plex')
       .setDesc('One a line, "Name: tag or theme": a collection in Plex holding every movie or show note with that tag, or with it in its Themes (such as "Found family: found family"), sent again every week. Bases send their own collections with the "Plex collection" view\'s button.')
       .addTextArea(text => {
@@ -928,19 +1015,19 @@ export class PlexNotesSettingTab extends PluginSettingTab {
   private displayRemembered(containerEl: HTMLElement): void {
     const settings = this.plugin.settings
     const notes = this.notesByItem()
-    this.displayMerged(this.section(containerEl, 'remembered-merged', `Notes you chose for items (${Object.keys(settings.merged).length})`, 'Use an existing note, and Tie this note to a Plex item.', 'pmn-subsection'))
-    this.displayIgnored(this.section(containerEl, 'remembered-ignored', `Skipped every time (${Object.keys(settings.ignored).length})`, undefined, 'pmn-subsection'))
-    this.displayUnmatchedIgnored(this.section(containerEl, 'remembered-unmatched', `Notes that match nothing, ignored (${settings.unmatchedIgnored.length})`, undefined, 'pmn-subsection'))
+    this.displayMerged(this.heading(containerEl, 'remembered/merged', `Notes you chose for items (${Object.keys(settings.merged).length})`, { level: 2, desc: 'Use an existing note, and Tie this note to a Plex item.' }))
+    this.displayIgnored(this.heading(containerEl, 'remembered/ignored', `Skipped every time (${Object.keys(settings.ignored).length})`, { level: 2 }))
+    this.displayUnmatchedIgnored(this.heading(containerEl, 'remembered/unmatched', `Notes that match nothing, ignored (${settings.unmatchedIgnored.length})`, { level: 2 }))
     const kept = keptEntries(settings.keptValues, settings.keptLinks)
-    this.displayKept(this.section(containerEl, 'remembered-kept', `Kept as they were (${kept.length})`, undefined, 'pmn-subsection'), kept, notes)
+    this.displayKept(this.heading(containerEl, 'remembered/kept', `Kept as they were (${kept.length})`, { level: 2 }), kept, notes)
     const locked = Object.values(settings.lockedProperties).reduce((sum, names) => sum + names.length, 0)
-    this.displayLocked(this.section(containerEl, 'remembered-locked', `Never changed (${locked})`, undefined, 'pmn-subsection'))
-    this.displayNotInterested(this.section(containerEl, 'remembered-not-interested', `Not interested (${settings.notInterested.length})`, undefined, 'pmn-subsection'))
+    this.displayLocked(this.heading(containerEl, 'remembered/locked', `Never changed (${locked})`, { level: 2 }))
+    this.displayNotInterested(this.heading(containerEl, 'remembered/not-interested', `Not interested (${settings.notInterested.length})`, { level: 2 }))
   }
 
-  /** A heading for one kind of media within a remembered-choices section. */
-  private kindHeading(containerEl: HTMLElement, kind: string, count: number): void {
-    new Setting(containerEl).setName(`${kind} (${count})`).setHeading().setClass('pmn-kind-heading')
+  /** A heading for one kind of media within a list of remembered choices. */
+  private kindHeading(containerEl: HTMLElement, list: string, kind: string, count: number): HTMLElement {
+    return this.heading(containerEl, `remembered/${list}/${kind}`, `${kind} (${count})`, { level: 3 })
   }
 
   /** The notes in the libraries' folders by the item their link (or a tie) points to. */
@@ -971,10 +1058,9 @@ export class PlexNotesSettingTab extends PluginSettingTab {
       ? 'Properties you locked in a pop-up: syncs and checks never change them in that note. Forget one to have it offered again.'
       : 'Nothing yet. Press the lock next to a line in a change pop-up to never change that property in that note.')
     for (const [kind, list] of groupByKind(entries, e => kindOfPath(settings.libraries, e.path), e => noteName(e.path), e => e.name)) {
-      this.kindHeading(containerEl, kind, list.length)
+      const kindEl = this.kindHeading(containerEl, 'locked', kind, list.length)
       for (const { path, name } of list) {
-        new Setting(containerEl)
-          .setClass('pmn-ignored-item')
+        new Setting(kindEl)
           .setName(noteName(path))
           .setDesc(`${name} · ${folderOf(path)}`)
           .addButton(button => button
@@ -1008,10 +1094,9 @@ export class PlexNotesSettingTab extends PluginSettingTab {
         }))
     const paths = settings.notInterested.filter(id => id.startsWith('note:')).map(id => id.slice('note:'.length))
     for (const [kind, list] of groupByKind(paths, path => kindOfPath(settings.libraries, path), noteName)) {
-      this.kindHeading(containerEl, kind, list.length)
+      const kindEl = this.kindHeading(containerEl, 'not-interested', kind, list.length)
       for (const path of list) {
-        new Setting(containerEl)
-          .setClass('pmn-ignored-item')
+        new Setting(kindEl)
           .setName(noteName(path))
           .setDesc(folderOf(path))
           .addButton(button => button
@@ -1058,11 +1143,10 @@ export class PlexNotesSettingTab extends PluginSettingTab {
       return path ? kindOfPath(settings.libraries, path) : OTHER_KIND
     }
     for (const [kind, list] of groupByKind(kept, kindOf, nameOf, e => e.property)) {
-      this.kindHeading(containerEl, kind, list.length)
+      const kindEl = this.kindHeading(containerEl, 'kept', kind, list.length)
       for (const entry of list) {
         const offer = entry.offered === null ? '' : ` over "${entry.offered}"`
-        new Setting(containerEl)
-          .setClass('pmn-ignored-item')
+        new Setting(kindEl)
           .setName(nameOf(entry))
           .setDesc(`${entry.property}: kept "${entry.kept}"${offer}`)
           .addButton(button => button
@@ -1085,10 +1169,9 @@ export class PlexNotesSettingTab extends PluginSettingTab {
       ? 'Items you chose "Use an existing note" for. Syncs treat that note as theirs (filling in, play counts and ratings as usual) and never rename it. Unmerge one to have syncs match it by name again, or offer to create it.'
       : 'Nothing yet. Choose "Use an existing note" in the approval pop-up to tie an item to a note you already have, when their names differ.')
     for (const [kind, list] of groupByKind(entries, ([, item]) => kindOfLibrary(settings.libraries, item.libraryKey, item.library), ([, item]) => item.name)) {
-      this.kindHeading(containerEl, kind, list.length)
+      const kindEl = this.kindHeading(containerEl, 'merged', kind, list.length)
       for (const [key, item] of list) {
-        new Setting(containerEl)
-          .setClass('pmn-ignored-item')
+        new Setting(kindEl)
           .setName(item.name)
           .setDesc(`${item.library} → ${item.path.replace(/\.md$/, '')}`)
           .addButton(button => button
@@ -1120,10 +1203,9 @@ export class PlexNotesSettingTab extends PluginSettingTab {
         }))
     }
     for (const [kind, list] of groupByKind(entries, ([, item]) => kindOfLibrary(settings.libraries, undefined, item.library), ([, item]) => item.name)) {
-      this.kindHeading(containerEl, kind, list.length)
+      const kindEl = this.kindHeading(containerEl, 'ignored', kind, list.length)
       for (const [key, item] of list) {
-        new Setting(containerEl)
-          .setClass('pmn-ignored-item')
+        new Setting(kindEl)
           .setName(item.name)
           .setDesc(`${item.library}, since ${new Date(item.since).toLocaleDateString()}`)
           .addButton(button => button
@@ -1145,10 +1227,9 @@ export class PlexNotesSettingTab extends PluginSettingTab {
       ? 'Notes you chose "Always ignore" for when a sync pointed out that they match nothing in Plex, Steam or Open Library. Stop ignoring one to have it pointed out again.'
       : 'Nothing yet. Choose "Always ignore" for a note a sync says matches nothing to stop it being pointed out.')
     for (const [kind, list] of groupByKind(notes, path => kindOfPath(settings.libraries, path), noteName)) {
-      this.kindHeading(containerEl, kind, list.length)
+      const kindEl = this.kindHeading(containerEl, 'unmatched', kind, list.length)
       for (const path of list) {
-        new Setting(containerEl)
-          .setClass('pmn-ignored-item')
+        new Setting(kindEl)
           .setName(noteName(path))
           .setDesc(folderOf(path))
           .addButton(button => button

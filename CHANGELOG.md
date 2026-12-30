@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.0.241] - 2026-12-29
+
+- The settings page has the same layout as Better Calendars and Better Tabs and Notes. Every setting is still there, and nothing you've set changes.
+  - **This device** comes first, with "Run background tasks on this device".
+  - **Connections** says what's saved for each service without opening it.
+  - Each library folds open to its settings, with its properties and rarely needed settings in their own groups. Libraries set to Skip are together at the end.
+  - The long Syncing list is split into Syncing, Daily check-in (with the reaction settings), Daily notes, and Plex playlist and collections.
+  - Settings you rarely need are under **More** in their part of the page. Genres to keep, images and file name characters are under **Advanced**.
+- Every heading folds, and each device remembers which ones you've folded. "Expand all" and "Collapse all" are at the top.
+
 ## [0.0.240] - 2026-12-29
 
 - "Genres to leave out" is kept. It was forgotten each time the settings loaded, for every library. Type yours in once more; Romance is set again for music.

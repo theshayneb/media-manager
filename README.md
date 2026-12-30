@@ -35,7 +35,7 @@ The sections below cover what each part does, every setting, and what happens be
 10. [Music](#music)
 11. [Adding something new](#adding-something-new)
 12. [Background updates and the daily check-in](#background-updates-and-the-daily-check-in)
-13. [Daily notes](#daily-notes)
+13. [Daily notes](#daily-notes-1)
 14. [Reactions and Notes](#reactions-and-notes)
 15. [The media dashboard](#the-media-dashboard)
 16. [Dashboard cards in your notes](#dashboard-cards-in-your-notes)
@@ -84,27 +84,60 @@ Open the command palette (Ctrl/Cmd+P) and type "Media Manager".
 
 ## Settings, section by section
 
+Every heading folds, and each device remembers which ones you've folded. Settings you rarely need are under **More** in their part of the page.
+
+### This device
+
+- **Run background tasks on this device**: background updates, the daily check-in and the weekly Plex jobs only start on their own where this is on. Set for each device (on for computers, off for phones and tablets to begin with).
+
 ### Connections
 
-**Plex server**
+**Plex**
 - **Server address**, **Token**, **Test Plex**: see [Setting it up](#setting-it-up).
 
 **Steam**
 - **Steam Web API key** and **Steam account**: needed for games.
 - **Include free-to-play games**: also lists free games in your library, played or not.
-- **SteamGridDB API key** (optional): adds SteamGridDB covers to pick from when a game's image is offered.
 - **Steam folder** (desktop only): where Steam is installed, if not in the usual place. Your Steam collections are read from Steam's own files there.
 - **Test Steam**: reads your games once and adds the Steam library.
 
-**Other sources**
+**Covers, movies, books and music**
+- **SteamGridDB API key** (optional): adds SteamGridDB covers to pick from when a game's image is offered.
 - **OMDb API key**: needed to add movies and shows that aren't in Plex. Free at omdbapi.com (1,000 searches a day).
 - **Google Books API key** (optional): book summaries and exact dates work without one; a key only raises the daily limit.
-- **Last.fm API key** (optional): song suggestions on the dashboard.
-- **Last.fm username** (optional): your Last.fm play count is offered beside Plex's for songs.
 - **ListenBrainz username** (optional, no key): ListenBrainz's song suggestions on the dashboard.
-- **Revisit playlist every week**: remakes the Revisit playlist in Plex weekly (see [Revisit](#revisit)).
-- **Property naming collections** (default `Playlist`): the property in movie and show notes that names their Plex collections.
-- **Automatic collections in Plex**: one per line, `Name: tag or theme`, such as `Comfort: comfort`. See [collections](#collections).
+
+### Libraries
+
+Every library (each Plex library, plus Steam and Books) has its own heading, and those set to Skip are together under **Skipped libraries**:
+
+- **Type**: Movies, TV shows, Documentaries, Music, or Skip (no notes, and its plays count nowhere, such as a yoga or exercise library).
+- **Folder** where its notes go. Defaults: `Media/Movies`, `Media/TV Shows`, `Media/Documentaries`, `Media/Music`, `Media/Video Games`, `Media/Books`. Existing notes are looked for here, including subfolders.
+- **File name** format. Defaults:
+  - movies, shows, documentaries and games: `{{title}} ({{year}})`;
+  - music: `{{artist}} - {{title}}` (also `{{album}}`, `{{albumartist}}`, `{{track}}`, `{{disc}}`);
+  - books: `{{title}} by {{author}} ({{year}})`.
+- **Genres to leave out**: genres never written in this library, even ones you keep (music leaves out Romance).
+- **Properties**: rename, reorder or remove them, and choose what fills each one. The switch on each property ("fill in") also adds it to existing notes that lack it, without overwriting anything. What can fill a property:
+  - **About the item**: genres, summary, tagline, title, original title, release date (first aired for shows), year, duration (in minutes, as "1h 52m", or as "3:45"), content rating, studio/network/label, directors, writers, cast (top 5 or everyone), countries, Plex collections, Plex labels, critic and audience ratings, number of seasons and episodes, IMDb/TMDB/TVDB IDs.
+  - **Yours**: your rating (as 0–5 stars, or as 💣 ⭐⭐ ⭐⭐⭐ ⭐⭐⭐⭐ 🩷), watched or played status, play count, date added to Plex, date last watched.
+  - **Links and images**: link (Plex, Steam Store, IMDb, Open Library or HowLongToBeat page), poster (portrait cover for games), type tag, fixed text.
+  - **Music**: artist, album artist, album, track and disc number, a tag in the music file by name, the lyrics in the music file. A song's genres come from its music file's genre, else Plex's.
+  - **Games**: total playtime, playtime in the last 2 weeks, developers, publishers, platforms, Metacritic score, wide image, HowLongToBeat main story time and page, your Steam collections.
+  - **Books**: authors, number of pages, ISBN.
+- Under **More**:
+  - **Recognise existing notes by**: how a note already in the folder is recognised as an item, so no second note is made: its link, its title, its title and year, or its file name. Case, accents and punctuation don't matter, and a note linking to a different item never matches by name.
+  - **Status and tag values**: the words for not watched, started and watched (defaults `pending`, `started`, `completed`), and the type tag (`movie`, `tv_show`, `documentary`, `music`, `video_game`, `book`).
+  - **Status from Steam collections** (Steam only): see [Games](#games-steam).
+
+Default properties:
+
+| Library | Properties (★ = filled in on existing notes too) |
+|---|---|
+| Movies, TV, documentaries | Genre, Summary★, Date, Duration (minutes; for shows, a typical episode), Status, Link★, Image, tags |
+| Music | Artist, Album, Track, Genre, Date, Link★, Image, Progress (play count), tags |
+| Games | Genre, Release Date, Total Playtime (hours), Status, Link★, Image, WideImage, Main Story (HowLongToBeat, minutes), tags |
+| Books | Author, Genre, Year, Duration (pages), Summary, Status, Link★, Image, tags |
 
 ### Syncing
 
@@ -116,52 +149,36 @@ Open the command palette (Ctrl/Cmd+P) and type "Media Manager".
 - **Send ratings to Plex**: when you change a rating in a note, the sync's pop-up offers to send it to Plex.
 - **Move statuses forward**: moves a note's status forward as you watch or play (not watched → started → watched; games: not played → played). It never moves back, and a status of your own, such as `revisit`, is never changed.
 - **Update in the background**: Off, every 2, 6 or 12 hours, or once a day, while Obsidian is open. See [Background updates](#background-updates-and-the-daily-check-in).
-- **Daily check-in** (default 19:00): the one time of day background questions are asked. Leave it empty to be asked at every background update.
-- **Watched episodes in daily notes**, **Under the line**, **Quote markers**, **Link in a property**, **Daily notes folder and date format**: see [Daily notes](#daily-notes).
-- **Bedtime shows** and **Between**: episodes of these shows watched between these times don't count anywhere (they're someone else's bedtime viewing). See [Daily notes](#daily-notes).
+- Under **More**: **All ratings are in the star scale**. Turn it off only to be offered conversions for notes in an older scale.
 
-### New notes
+### Daily check-in
+
+- **Daily check-in** (default 19:00): the one time of day background questions are asked. Leave it empty to be asked at every background update.
+- **Point out what you finish**: after background updates, movies and shows you finished are pointed out, to react to. With a daily check-in time set, this happens as a pop-up at the check-in.
+- **Ask about every episode and game day**: also asks about each day you watched a show or played a game, not only what you finished.
+- **End the check-in with the Swarm review** and **with the journal**: open Better Calendars' reviews as the last steps.
+- Under **More**:
+  - **Feelings to choose from**, **Themes to choose from**, **Tags to choose from**: the words offered in the "How was it?" pop-up. Taking one out only stops it being offered; notes that have it keep it.
+  - **Reactions property**, **Feelings property**, **Themes property**, **Why property**: where reactions, feelings, themes and your reason for wanting something are written (defaults `Reactions`, `Feelings`, `Themes`, `Why`). Feelings and Themes are plain text list properties, not Obsidian #tags.
+
+### Daily notes
+
+- **Watched episodes in daily notes** and **Books you read**, and under **More**, **Under the line**, **Quote markers**, **Link in a property**, **Activity for a book you read** and **Daily notes folder and date format**: see [Daily notes](#daily-notes-1).
+- **Bedtime shows** and **Between**: episodes of these shows watched between these times don't count anywhere (they're someone else's bedtime viewing). See [Daily notes](#daily-notes-1).
+
+### Plex playlist and collections
+
+- **Revisit playlist every week**: remakes the Revisit playlist in Plex weekly (see [Revisit](#revisit)).
+- **Automatic collections in Plex**: one per line, `Name: tag or theme`, such as `Comfort: comfort`. See [collections](#collections).
+- Under **More**: **Property naming collections** (default `Playlist`): the property in movie and show notes that names their Plex collections.
+
+### Advanced
+
+For new notes in every library:
 
 - **Images folder** (default `Images`): Plex posters are downloaded into this folder inside each library's folder. An album's songs share one cover.
 - **Characters in file names**: characters that can't be in file names are dropped, unless you choose a replacement (for example `:` → `-` gives `Mission- Impossible (1996)`). Square brackets become round ones.
 - **Genres to keep**: only these genres are written to notes; other names for them count too ("Science fiction" for Sci-Fi). Empty keeps every genre.
-
-### Reactions
-
-- **Point out what you finish**: after background updates, movies and shows you finished are pointed out, to react to. With a daily check-in time set, this happens as a pop-up at the check-in.
-- **Feelings to choose from**, **Themes to choose from**, **Tags to choose from**: the words offered in the "How was it?" pop-up. Taking one out only stops it being offered; notes that have it keep it.
-- **Reactions property**, **Feelings property**, **Themes property**, **Why property**: where reactions, feelings, themes and your reason for wanting something are written (defaults `Reactions`, `Feelings`, `Themes`, `Why`). Feelings and Themes are plain text list properties, not Obsidian #tags.
-
-### Libraries
-
-Every library (each Plex library, plus Steam and Books) has its own section:
-
-- **Type**: Movies, TV shows, Documentaries, Music, or Skip (no notes, and its plays count nowhere, such as a yoga or exercise library).
-- **Folder** where its notes go. Defaults: `Media/Movies`, `Media/TV Shows`, `Media/Documentaries`, `Media/Music`, `Media/Video Games`, `Media/Books`. Existing notes are looked for here, including subfolders.
-- **File name** format. Defaults:
-  - movies, shows, documentaries and games: `{{title}} ({{year}})`;
-  - music: `{{artist}} - {{title}}` (also `{{album}}`, `{{albumartist}}`, `{{track}}`, `{{disc}}`);
-  - books: `{{title}} by {{author}} ({{year}})`.
-- **Recognise existing notes by**: how a note already in the folder is recognised as an item, so no second note is made: its link, its title, its title and year, or its file name. Case, accents and punctuation don't matter, and a note linking to a different item never matches by name.
-- **Genres to leave out**: genres never written in this library, even ones you keep (music leaves out Romance).
-- **Status and tag values**: the words for not watched, started and watched (defaults `pending`, `started`, `completed`), and the type tag (`movie`, `tv_show`, `documentary`, `music`, `video_game`, `book`).
-- **Status from Steam collections** (Steam only): see [Games](#games-steam).
-- **Properties**: rename, reorder or remove them, and choose what fills each one. The switch on each property ("fill in") also adds it to existing notes that lack it, without overwriting anything. What can fill a property:
-  - **About the item**: genres, summary, tagline, title, original title, release date (first aired for shows), year, duration (in minutes, as "1h 52m", or as "3:45"), content rating, studio/network/label, directors, writers, cast (top 5 or everyone), countries, Plex collections, Plex labels, critic and audience ratings, number of seasons and episodes, IMDb/TMDB/TVDB IDs.
-  - **Yours**: your rating (as 0–5 stars, or as 💣 ⭐⭐ ⭐⭐⭐ ⭐⭐⭐⭐ 🩷), watched or played status, play count, date added to Plex, date last watched.
-  - **Links and images**: link (Plex, Steam Store, IMDb, Open Library or HowLongToBeat page), poster (portrait cover for games), type tag, fixed text.
-  - **Music**: artist, album artist, album, track and disc number, a tag in the music file by name, the lyrics in the music file. A song's genres come from its music file's genre, else Plex's.
-  - **Games**: total playtime, playtime in the last 2 weeks, developers, publishers, platforms, Metacritic score, wide image, HowLongToBeat main story time and page, your Steam collections.
-  - **Books**: authors, number of pages, ISBN.
-
-Default properties:
-
-| Library | Properties (★ = filled in on existing notes too) |
-|---|---|
-| Movies, TV, documentaries | Genre, Summary★, Date, Duration (minutes; for shows, a typical episode), Status, Link★, Image, tags |
-| Music | Artist, Album, Track, Genre, Date, Link★, Image, Progress (play count), tags |
-| Games | Genre, Release Date, Total Playtime (hours), Status, Link★, Image, WideImage, Main Story (HowLongToBeat, minutes), tags |
-| Books | Author, Genre, Year, Duration (pages), Summary, Status, Link★, Image, tags |
 
 ### Remembered choices
 
@@ -303,7 +320,6 @@ Books live in the **Books** library (`Media/Books`), which no Plex sync reads. T
 Music libraries make **one note per song**, named `{{artist}} - {{title}}` by default. Songs don't record their length.
 
 - **Progress** holds the song's play count. It's never lowered.
-- **Last.fm play counts** (with a Last.fm key and username): in syncs and checks, if Last.fm's count for a song differs from Plex's, both are offered side by side, and you tick which goes in the note.
   - Versions of the same recording are added together ("Karma Police" plus "Karma Police - Remastered"). Remixes, acoustic and live versions are kept apart ("Fantasy" and "Fantasy (Remix)" each have their own count).
   - **Leave Last.fm's column unticked** and it isn't offered for that song again, while Plex's count keeps updating. It's only offered again if Last.fm gains plays Plex doesn't know about.
 - **Tags in the music file** (desktop only): a property can show one of the file's own tags, such as Tempo. In syncs and checks, if your note's value differs from a tag the file already has, the pop-up offers (unticked) to write your value into the file. It only ever writes that one tag, in the same file, keeping the file's size, and only if the tag hasn't changed since it was read.
@@ -398,7 +414,7 @@ What it writes:
 
 **TV shows** (notes tagged `tv_show`) are a little different: the pop-up fills an **Episodes watched** box with that day's episodes from Plex (change it, or type them in when Plex has none), and the line names them instead of a rating, such as `2026-11-04 · S02E01 – Title · entertained, happy · just as strong as the first season`. The rating you pick there, **Rating for the show**, still becomes the note's rating, but isn't put in the line, since it's for the show rather than those episodes. Insights counts a 🩷 show among the favorites by its own rating. Movies and everything else work as above.
 
-**Just finished** lists the movies and shows you finished in the last two weeks that have a note (a show once every episode is watched; with **Ask about every episode** on, in Settings → Reactions and on to begin with, each day you watched a show instead, with that day's episodes, until a reaction dated that day is in its note), and **games you moved into a Steam collection that finishes them**: any collection your Steam library's "Status from Steam collections" maps to completed or abandoned. A game is dated the day the plugin first sees it there (on the computer with Steam), shows its status and playtime, and is asked about for two weeks. Games already in those collections when this started are offered for a month, only if their note has no reaction yet. **How was it?** reacts, **Not this one** sets it aside for good, **Not now** comes back to them later. In the "How was it?" pop-up, **Don't ask about this** stops one coming back. A rewatch is asked about again. Anything whose note already has a reaction from that day or later counts as answered, however the reaction got there.
+**Just finished** lists the movies and shows you finished in the last two weeks that have a note (a show once every episode is watched; with **Ask about every episode** on, in Settings → Daily check-in and on to begin with, each day you watched a show instead, with that day's episodes, until a reaction dated that day is in its note), and **games you moved into a Steam collection that finishes them**: any collection your Steam library's "Status from Steam collections" maps to completed or abandoned. A game is dated the day the plugin first sees it there (on the computer with Steam), shows its status and playtime, and is asked about for two weeks. Games already in those collections when this started are offered for a month, only if their note has no reaction yet. **How was it?** reacts, **Not this one** sets it aside for good, **Not now** comes back to them later. In the "How was it?" pop-up, **Don't ask about this** stops one coming back. A rewatch is asked about again. Anything whose note already has a reaction from that day or later counts as answered, however the reaction got there.
 
 **Notes** (your note's `Notes` property) is yours alone. The plugin only checks whether it's empty: things you rated 🩷 or 💣 with empty Notes show in "Worth a few words" on the dashboard, and **Write about it** opens the note with the cursor in its Notes property.
 

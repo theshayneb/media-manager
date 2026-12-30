@@ -1961,7 +1961,7 @@ export class PlexSync {
     if (genreRow && isBlank(fresh[genreRow.name.trim()])) {
       const plexGenres = [...(full.Genre ?? []), ...(full.album?.Genre ?? [])].map(g => g.tag)
       out.push(plexGenres.length
-        ? `✗ Plex has the genres ${plexGenres.join(', ')}, but none is kept: "Genres to keep" (Settings → New notes) or ${lib.title}'s "Genres to leave out" leaves them all out.`
+        ? `✗ Plex has the genres ${plexGenres.join(', ')}, but none is kept: "Genres to keep" (Settings → Advanced) or ${lib.title}'s "Genres to leave out" leaves them all out.`
         : '✗ Plex has no genre for this song or its album.')
     }
     if (!lib.properties.some(m => m.source === 'typeTag' && m.name.trim()) && !row?.text?.trim()) out.push(`✗ ${lib.title} has no row for its type tag (${lib.values.tag || 'none set'}): add a "tags" row whose source is the type tag.`)
@@ -2257,13 +2257,13 @@ export class PlexSync {
     const name = displayName(item)
     const report = [`${name} (in ${lib.title})`]
     if (this.isIgnored(item)) {
-      report.push('You chose "Skip every time" for it, so every sync passes over it. Un-ignore it under Settings → Skipped every time.')
+      report.push('You chose "Skip every time" for it, so every sync passes over it. Un-ignore it under Settings → Remembered choices → Skipped every time.')
       return report
     }
     const { lib: noteLib } = this.libraryFor(item, lib)
     const merged = this.settings.merged[item.ratingKey]
     if (merged) {
-      report.push(`You chose "Use an existing note" for it: ${merged.path}. Syncs treat that as its note and never rename it. Undo this under Settings → Merged with existing notes.`)
+      report.push(`You chose "Use an existing note" for it: ${merged.path}. Syncs treat that as its note and never rename it. Undo this under Settings → Remembered choices → Notes you chose for items.`)
       return report
     }
     const index = indexes[familyOf(lib)]
