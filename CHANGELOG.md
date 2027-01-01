@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.243] - 2027-01-01
+
+- Yoga and workouts you finish in Plex are logged by themselves: the day goes in the video's Dates, and the activity (☮️ yoga or 👟 exercise) and minutes in that day's daily note. Never twice, starting today. Videos you've logged by hand are left alone.
+- The daily check-in has a Yoga step on days something was logged, with Undo and an optional rating.
+- The Randomizer has Exercise, with Type, Focus, Length, Highlights and Equipment. It starts on yoga.
+- New card for daily notes, `card: yoga-picks`: a short one, a gentle one and one you haven't done in ages, with Did it and Swap.
+
 ## [0.0.242] - 2026-12-30
 
 - **Image and Artist are saved as lists**, so new notes match the ones you have. An empty one is an empty list. WideImage stays text.

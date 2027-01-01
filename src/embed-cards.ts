@@ -12,7 +12,8 @@ import { monthPeriod, summarize, weeks, type WatchEvent } from './insights-data'
 import type PlexMediaNotesPlugin from './main'
 import { PICK_KINDS } from './randomizer'
 import { PlexSync } from './sync'
-import { CARDS, readKind, readSpec, type CardName } from './embed-spec'
+import { CARDS, isExercise, readKind, readSpec, type CardName } from './embed-spec'
+import { yogaPicksCard } from './exercise-cards'
 
 /** Plex's history, read once for every embedded card that needs it (kept ten minutes). */
 let shared: { since: number, at: number, read: Promise<{ events: WatchEvent[], notes: Map<string, TFile> }> } | null = null
@@ -30,8 +31,10 @@ export class EmbeddedCard extends MarkdownRenderChild {
   private readonly cards: DashCards
   private readonly spec: { card: string, kind: string }
   private timer: number | null = null
+  /** What the yoga picks last showed, so they're only drawn again when that changes. */
+  private yogaShown = ''
 
-  constructor(containerEl: HTMLElement, private readonly plugin: PlexMediaNotesPlugin, source: string) {
+  constructor(containerEl: HTMLElement, private readonly plugin: PlexMediaNotesPlugin, source: string, private readonly sourcePath = '') {
     super(containerEl)
     this.spec = readSpec(source)
     this.cards = new DashCards(plugin.app, plugin, () => void this.draw(), true)
@@ -43,13 +46,21 @@ export class EmbeddedCard extends MarkdownRenderChild {
     // A note in a library folder changing (a reaction written, a status changed) may change the card.
     this.registerEvent(this.plugin.app.metadataCache.on('changed', file => {
       const inLibrary = Object.values(this.plugin.settings.libraries).some(lib => lib.target !== 'skip' && file.path.startsWith(`${lib.folder.replace(/\/+$/, '')}/`))
-      if (!inLibrary || this.spec.card === 'this-month' || this.spec.card === 'habits') return
-      if (this.timer !== null) window.clearTimeout(this.timer)
-      this.timer = window.setTimeout(() => {
-        this.timer = null
-        void this.draw()
-      }, 500)
+      const exercise = this.spec.card === 'yoga-picks' || isExercise(this.spec.kind)
+      const mine = exercise ? file.path.startsWith(`${this.plugin.settings.exerciseFolder.replace(/\/+$/, '')}/`) || (this.spec.card === 'yoga-picks' && file.path === this.sourcePath) : inLibrary
+      if (!mine || this.spec.card === 'this-month' || this.spec.card === 'habits') return
+      this.drawSoon()
     }))
+    // Just after Obsidian opens, the notes' properties may not all be read yet.
+    if (this.spec.card === 'yoga-picks') this.registerEvent(this.plugin.app.metadataCache.on('resolved', () => this.drawSoon()))
+  }
+
+  private drawSoon(): void {
+    if (this.timer !== null) window.clearTimeout(this.timer)
+    this.timer = window.setTimeout(() => {
+      this.timer = null
+      void this.draw()
+    }, 500)
   }
 
   onunload(): void {
@@ -70,8 +81,17 @@ export class EmbeddedCard extends MarkdownRenderChild {
       this.problem(`Media Manager: "card:" should be one of ${CARDS.join(', ')}.`)
       return
     }
+    if (card === 'yoga-picks') {
+      this.yogaShown = yogaPicksCard(el, this.plugin, this.cards, this.sourcePath, () => void this.draw(), this.yogaShown)
+      return
+    }
+    if (card === 'randomizer' && isExercise(this.spec.kind)) {
+      el.empty()
+      this.cards.randomizer(el, 'exercise')
+      return
+    }
     if (!kind) {
-      this.problem('Media Manager: "kind:" should be movie, tv, documentary, book, game or song.')
+      this.problem('Media Manager: "kind:" should be movie, tv, documentary, book, game or song (or exercise, for the randomizer).')
       return
     }
     if (card === 'randomizer') {

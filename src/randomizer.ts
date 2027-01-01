@@ -93,7 +93,7 @@ export function pickChoices(entries: PickEntry[]): { genres: string[], statuses:
 }
 
 /** One of the notes at random, never `not` (the last pick) when there's another; undefined when there are none. */
-export function pickOne(entries: PickEntry[], not?: string, random = Math.random): PickEntry | undefined {
+export function pickOne<T extends { path: string }>(entries: T[], not?: string, random = Math.random): T | undefined {
   const from = entries.length > 1 && not ? entries.filter(e => e.path !== not) : entries
   return from[Math.floor(random() * from.length)]
 }

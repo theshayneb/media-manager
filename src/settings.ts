@@ -553,6 +553,13 @@ export class PlexNotesSettingTab extends PluginSettingTab {
         settings.reactToEpisodes = value
         await this.save()
       }))
+    new Setting(at.checkInAsk)
+      .setName('Show the yoga and exercise logged for you')
+      .setDesc('A step with what was added to your notes when Plex marked an exercise video finished, to take back or rate. Only on days with some.')
+      .addToggle(toggle => toggle.setValue(settings.checkInExercise).onChange(async value => {
+        settings.checkInExercise = value
+        await this.save()
+      }))
     const words = (name: string, desc: string, get: () => string[], set: (words: string[]) => void) => new Setting(at.checkInMore)
       .setName(name)
       .setDesc(desc)
@@ -627,6 +634,32 @@ export class PlexNotesSettingTab extends PluginSettingTab {
         .setValue(settings.relatedBooks)
         .onChange(async value => {
           settings.relatedBooks = value
+          await this.save()
+        }))
+    new Setting(at.daily)
+      .setName('Yoga and exercise you finish')
+      .setDesc('When Plex marks an exercise video finished, the day is added to its note\'s dates, and its activity and minutes to that day\'s daily note, without asking. Never twice, and a daily note that doesn\'t exist isn\'t created.')
+      .addToggle(toggle => toggle
+        .setValue(settings.logExercise)
+        .onChange(async value => {
+          settings.logExercise = value
+          await this.save()
+        }))
+    new Setting(at.dailyMore)
+      .setName('Exercise videos')
+      .setDesc('The folder their notes are in, and the daily note property their minutes are added to.')
+      .addText(text => text
+        .setPlaceholder('Folder')
+        .setValue(settings.exerciseFolder)
+        .onChange(async value => {
+          settings.exerciseFolder = value.trim()
+          await this.save()
+        }))
+      .addText(text => text
+        .setPlaceholder('Property')
+        .setValue(settings.minutesProperty)
+        .onChange(async value => {
+          settings.minutesProperty = value.trim()
           await this.save()
         }))
     new Setting(at.dailyMore)

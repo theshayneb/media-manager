@@ -9,6 +9,7 @@ import { noteEntries, pickEntries } from './recommend-data'
 import { ANY_FILTER, fits, LENGTH_CHOICES, PICK_KINDS, pickChoices, pickOne, type PickEntry, type PickFilter } from './randomizer'
 import { PlexSync } from './sync'
 import { embedCode, type EmbedSpec } from './embed-spec'
+import { exerciseLog, exerciseRandomizer } from './exercise-cards'
 
 /** The kinds Insights and Habits count, each in its own column. */
 export type InsightsKind = 'movie' | 'tv' | 'book' | 'game' | 'song'
@@ -292,14 +293,17 @@ export class DashCards {
    * The Randomizer: one kind of your media, narrowed by genre, status, length and tag (each kind's
    * choices remembered), every note that fits, and one picked at random from them.
    */
-  randomizer(el: HTMLElement, only?: MediaKind): void {
+  randomizer(el: HTMLElement, only?: MediaKind | 'exercise'): void {
     const settings = this.plugin.settings
-    const onlyLabel = only ? PICK_KINDS.find(([k]) => k === only)?.[1] : undefined
+    // Exercise videos aren't a kind of media (no library has them): they have their own filters and notes.
+    const every: [MediaKind | 'exercise', string][] = [...PICK_KINDS, ['exercise', 'Exercise']]
+    const onlyLabel = only ? every.find(([k]) => k === only)?.[1] : undefined
     // In a note, no heading: the note around it says what it is.
-    if (!this.embedded) this.header(el, onlyLabel ? `${onlyLabel}: randomizer` : 'Randomizer', 'Narrow it down, then let chance choose.', { card: 'randomizer', kind: only ?? (PICK_KINDS.some(([k]) => k === settings.randomizer.kind) ? settings.randomizer.kind as MediaKind : 'movie') })
+    if (!this.embedded) this.header(el, onlyLabel ? `${onlyLabel}: randomizer` : 'Randomizer', 'Narrow it down, then let chance choose.', { card: 'randomizer', kind: only ?? (every.some(([k]) => k === settings.randomizer.kind) ? settings.randomizer.kind : 'movie') })
     const all = pickEntries(this.app, settings)
-    const kinds = PICK_KINDS.filter(([kind]) => only ? kind === only : all.some(e => e.kind === kind))
-    if (!kinds.length || (only && !all.some(e => e.kind === only))) {
+    const some = (kind: string) => kind === 'exercise' ? exerciseLog(this.plugin).entries().length > 0 : all.some(e => e.kind === kind)
+    const kinds = every.filter(([kind]) => (!only || kind === only) && some(kind))
+    if (!kinds.length) {
       el.createEl('p', { cls: 'pmn-dash-empty', text: only ? `No ${(onlyLabel ?? only).toLowerCase()} notes in your libraries' folders yet.` : 'No movie, show, documentary, book or game notes in your libraries\' folders yet.' })
       return
     }
@@ -320,6 +324,10 @@ export class DashCards {
       })
     }
 
+    if (kind === 'exercise') {
+      exerciseRandomizer(el, this.plugin, this, this.redraw)
+      return
+    }
     const entries = all.filter(e => e.kind === kind)
     const filter: PickFilter = { ...ANY_FILTER, ...settings.randomizer.filters[kind] }
     const choices = pickChoices(entries)

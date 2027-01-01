@@ -52,6 +52,12 @@ export function stepTo(name: string, count?: number): void {
   else if (count !== undefined) steps[index].count = count
 }
 
+/** Puts a step in right after the one named `after` (say, Yoga, only on days with some). */
+export function addStep(name: string, after: string, count: number): void {
+  const index = steps?.findIndex(step => step.name === after) ?? -1
+  if (steps && index >= 0 && !steps.some(step => step.name === name)) steps.splice(index + 1, 0, { name, count, state: 'todo' })
+}
+
 /** How many are waiting in the step named `name`, said ahead of reaching it. */
 export function stepCount(name: string, count: number): void {
   const step = steps?.find(s => s.name === name)

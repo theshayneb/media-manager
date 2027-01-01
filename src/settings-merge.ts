@@ -27,7 +27,7 @@ export const STAMPS_KEPT = 180 * 86400 * 1000
 /** Maps merged entry by entry. */
 const MAPS = ['reactionsDone', 'gamePlaytimes', 'gameFinishSeen', 'fileNameReplacements', 'ignored', 'merged',
   'checkByLibrary', 'syncCompare', 'keptLinks', 'lockedProperties', 'keptValues', 'ratingsSeen', 'ratingsReviewed', 'libraries',
-  'relatedAnswered', 'gameDays', 'playlistsSeen', 'playlistsLeftOut'] as const
+  'relatedAnswered', 'gameDays', 'playlistsSeen', 'playlistsLeftOut', 'exerciseLogged', 'yogaSwaps'] as const
 /** Lists of distinct strings merged entry by entry (order: this copy's, then the other's additions). */
 const SETS = ['relatedDeclined', 'reviewSkipped', 'notRewatches', 'listenedTo', 'collectionsDeclined', 'unmatchedIgnored',
   'notInterested', 'migrations'] as const

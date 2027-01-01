@@ -3,6 +3,7 @@ import { DEFAULT_COLLECTION_RULES } from './collections'
 import { DEFAULT_FEELINGS, DEFAULT_REACTION_TAGS, DEFAULT_REACTION_THEMES, type FinishSeen } from './reactions'
 import { relatedKey } from './daily-episodes'
 import { isSongNotesRow } from './song-tags'
+import { EXERCISE_KINDS, START_FILTER, type ExerciseFilter, type ExerciseLogged } from './exercise'
 import type { PickFilter } from './randomizer'
 import type { SyncStamps } from './settings-merge'
 import { defaultLibraryTarget, type LibraryTarget, type MatchBy, type MediaKind } from './notes'
@@ -131,6 +132,22 @@ export interface PlexNotesSettings {
   notRewatches: string[]
   /** The dashboard's Randomizer: the kind last shown, and each kind's choices. */
   randomizer: { kind: string, filters: Record<string, PickFilter> }
+  /** Where the exercise videos' notes are (yoga, workouts, meditation). */
+  exerciseFolder: string
+  /** An exercise video finished in Plex is logged on its day by itself: its Dates, and the daily note's activities and minutes. */
+  logExercise: boolean
+  /** The daily check-in shows what was logged, to undo or rate. */
+  checkInExercise: boolean
+  /** The daily note's property the minutes are added to. */
+  minutesProperty: string
+  /** Plex's history is looked through for exercise from here (seconds since 1970); 0 means from today. */
+  exerciseSince: number
+  /** What was logged, by day and note (`loggedKey`), and what each added, so nothing is added twice. */
+  exerciseLogged: Record<string, ExerciseLogged>
+  /** Yoga picks swapped in a daily note, by day and row → the video's note (kept a few days). */
+  yogaSwaps: Record<string, string>
+  /** The Randomizer's choices for exercise videos. */
+  exerciseFilter: ExerciseFilter
   /** The property "Add something new" puts your reason for wanting it in. */
   whyProperty: string
   /** Daily notes' folder and file name format (moment.js); empty uses Obsidian's Daily notes settings. */
@@ -316,6 +333,14 @@ export function defaultSettings(): PlexNotesSettings {
     reviewSkipped: [],
     notRewatches: [],
     randomizer: { kind: 'movie', filters: {} },
+    exerciseFolder: 'Exercise Videos',
+    logExercise: true,
+    checkInExercise: true,
+    minutesProperty: 'Exercise_Manual',
+    exerciseSince: 0,
+    exerciseLogged: {},
+    yogaSwaps: {},
+    exerciseFilter: { ...START_FILTER },
     whyProperty: 'Why',
     dailyFolder: '',
     dailyFormat: '',
@@ -471,7 +496,7 @@ export function loadSettings(data: unknown): PlexNotesSettings {
   const saved = (data ?? {}) as Partial<PlexNotesSettings> & LegacySettings & { libraries?: Record<string, SavedLibrary> }
   const settings = defaultSettings()
   for (const key of ['serverUrl', 'token', 'imagesSubfolder', 'renameExistingNotes', 'askBeforeChanges', 'omdbKey', 'googleBooksKey', 'listenbrainzUser', 'revisitWeekly', 'lastRevisit', 'collectionsProperty', 'collectionRules', 'lastAutoCollections', 'dailyEpisodes', 'dailyAnchor', 'dailyQuote', 'dailyRelated', 'relatedBooks', 'readingActivity', 'activitiesProperty', 'reactionsProperty', 'feelingsProperty', 'themesProperty', 'reactionInbox', 'reactToEpisodes', 'whyProperty', 'bedtimeFrom', 'bedtimeTo', 'dailyFolder', 'dailyFormat', 'dailyEpisodesSince',
-    'updatePlayCounts', 'updateRatings', 'updateStatus', 'sendRatings', 'allRatingsInStars', 'tickDifferences', 'playCountHours', 'lastPlayCountUpdate', 'checkInAt', 'checkInSwarm', 'checkInJournal', 'lastCheckIn'] as const) {
+    'updatePlayCounts', 'updateRatings', 'updateStatus', 'sendRatings', 'allRatingsInStars', 'tickDifferences', 'playCountHours', 'lastPlayCountUpdate', 'checkInAt', 'checkInSwarm', 'checkInJournal', 'lastCheckIn', 'exerciseFolder', 'logExercise', 'checkInExercise', 'minutesProperty', 'exerciseSince'] as const) {
     if (saved[key] !== undefined) (settings as unknown as Record<string, unknown>)[key] = saved[key]
   }
   settings.fileNameReplacements = { ...settings.fileNameReplacements, ...saved.fileNameReplacements }
@@ -522,6 +547,21 @@ export function loadSettings(data: unknown): PlexNotesSettings {
       filters[kind] = { genre: String(f.genre ?? ''), status: String(f.status ?? ''), length: String(f.length ?? ''), tag: String(f.tag ?? '') }
     }
     settings.randomizer = { kind: typeof r.kind === 'string' ? r.kind : 'movie', filters }
+  }
+  if (saved.exerciseFilter && typeof saved.exerciseFilter === 'object') {
+    for (const key of Object.keys(START_FILTER) as (keyof ExerciseFilter)[]) {
+      if (typeof saved.exerciseFilter[key] === 'string') settings.exerciseFilter[key] = saved.exerciseFilter[key]
+    }
+  }
+  if (saved.yogaSwaps && typeof saved.yogaSwaps === 'object') settings.yogaSwaps = Object.fromEntries(Object.entries(saved.yogaSwaps).filter(([, v]) => typeof v === 'string'))
+  if (saved.exerciseLogged && typeof saved.exerciseLogged === 'object') {
+    settings.exerciseLogged = Object.fromEntries(Object.entries(saved.exerciseLogged as Record<string, Partial<ExerciseLogged> | null>)
+      .filter((e): e is [string, Partial<ExerciseLogged>] => typeof e[1]?.at === 'number' && typeof e[1].daily === 'string')
+      .map(([key, r]) => [key, {
+        at: r.at!, daily: r.daily!, finished: Number(r.finished) || 0, kind: EXERCISE_KINDS.find(k => k === r.kind) ?? 'yoga',
+        date: Boolean(r.date), activity: String(r.activity ?? ''), minutes: Number(r.minutes) || 0,
+        by: r.by === 'hand' ? 'hand' : 'plex', seen: Boolean(r.seen), undone: Boolean(r.undone),
+      }]))
   }
   if (Array.isArray(saved.bedtimeShows)) settings.bedtimeShows = saved.bedtimeShows.map(String)
   if (saved.reactionsDone && typeof saved.reactionsDone === 'object') settings.reactionsDone = { ...saved.reactionsDone }

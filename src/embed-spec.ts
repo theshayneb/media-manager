@@ -4,8 +4,11 @@ import type { MediaKind } from './notes'
 
 export const EMBED_LANGUAGE = 'media-manager'
 
-export const CARDS = ['randomizer', 'worth-a-few-words', 'this-month', 'habits'] as const
+export const CARDS = ['randomizer', 'worth-a-few-words', 'this-month', 'habits', 'yoga-picks'] as const
 export type CardName = typeof CARDS[number]
+
+/** Whether a kind is exercise videos (only the randomizer has them; they aren't a kind of media). */
+export const isExercise = (text: string): boolean => /^(exercises?|yoga|workouts?)$/i.test(text.trim())
 
 /** A kind as it may be written ("books", "TV shows", "music"…), or null. */
 export function readKind(text: string): MediaKind | 'song' | null {

@@ -45,6 +45,7 @@ import {
 import { lookUpBook } from './discover'
 import { viewedOutsideHistory, watchEvents, type WatchEvent } from './insights-data'
 import { addGameDay, addReaction, finishedKey, finishSeen, gameDaysToAsk, playedText, reactedSince, type Finished, type Reaction, type ReactionProperties } from './reactions'
+import { ExerciseLog } from './exercise-log'
 import { episodeEntry, episodesByDay, episodesOn, withActivity, type WatchedEpisode, gamesPlayed, inWindow, isListedShow, insertEntries, linkTarget, moviesByDay, relatedKey, watchedEpisodes, watchedMovies, withRelated, type HistoryEntry, type WatchedMovie } from './daily-episodes'
 import { PlexClient } from './plex'
 import { HltbClient } from './hltb'
@@ -1517,6 +1518,29 @@ export class PlexSync {
       if (date.isValid()) out.push({ file, day: date.format('YYYY-MM-DD') })
     }
     return out
+  }
+
+  /** The exercise videos' notes and their log (exercise-log.ts). */
+  exerciseLog(): ExerciseLog {
+    return new ExerciseLog(this.app, this.settings, this.dailyNotes())
+  }
+
+  /**
+   * Logs the exercise videos finished in Plex since the last look. Their library is set to Skip and
+   * stays uncounted everywhere else (`counted`): only here is its history read, matched by the link
+   * in each video's note. Nothing from before the day this was first run is looked at.
+   */
+  async logExercise(): Promise<void> {
+    const log = this.exerciseLog()
+    if (!this.settings.logExercise || !plexReady(this.settings) || !log.entries().length) return
+    const plex = this.plex ?? new PlexClient(this.settings.serverUrl, this.settings.token)
+    const now = Math.floor(Date.now() / 1000)
+    const first = Math.floor(new Date().setHours(0, 0, 0, 0) / 1000)
+    const since = Math.max(this.settings.exerciseSince || first, now - 14 * 86400)
+    const waiting = await log.fromHistory(await plex.history(since))
+    // Two days are looked through again each time (a device that was away can tell Plex late); what's logged is never logged twice.
+    this.settings.exerciseSince = Math.max(since, Math.min(waiting ?? now, now - 2 * 86400))
+    await this.saveSettings()
   }
 
   /** Where daily notes are looked for, to say so when none are found. */

@@ -2717,3 +2717,99 @@ describe('recommendation data', () => {
     ])
   })
 })
+
+describe('exercise videos finished in Plex', () => {
+  const at = (daysAgo: number, hour = 12) => Math.floor(new Date(new Date().setHours(hour, 0, 0, 0) - daysAgo * 86400000).getTime() / 1000)
+  const dayOf = (seconds: number) => {
+    const d = new Date(seconds * 1000)
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  }
+  const plexLink = (key: string) => `https://app.plex.tv/desktop/#!/server/abc/details?key=%2Flibrary%2Fmetadata%2F${key}&context=source%3Acontent.library~0~1`
+  const setup = (extra: Record<string, Record<string, unknown>> = {}, dailies = true) => {
+    const today = dayOf(at(0))
+    const world = makeApp({
+      'Exercise Videos/Pause.md': { tags: ['yoga'], Duration: 15, Link: plexLink('900'), Dates: ['[[2024-01-17]]'] },
+      'Exercise Videos/Squats.md': { tags: ['exercise'], Duration: 30, Link: plexLink('901') },
+      'Exercise Videos/Sit.md': { tags: ['meditation'], Duration: 10, Link: plexLink('902') },
+      ...dailies ? { [`${today}.md`]: { Activities: ['🧹 chores'], Exercise_Manual: null } } : {},
+      ...extra,
+    })
+    const settings = defaultSettings()
+    Object.assign(settings, { serverUrl: 'http://plex:32400', token: 't', libraries: { 9: { ...newLibrary('Yoga & Exercise', 'movie'), target: 'skip' } } })
+    const sync = () => new PlexSync(world.app as never, settings, () => Promise.resolve())
+    return { ...world, settings, sync, today, daily: () => world.frontmatter.get(`${today}.md`)! }
+  }
+  const finished = (...entries: [string, number, number?][]) => responses.set('/status/sessions/history/all', { MediaContainer: { Metadata: entries.map(([ratingKey, viewedAt, accountID = 1]) => ({ type: 'movie', title: 'x', ratingKey, viewedAt, accountID, librarySectionID: '9' })).sort((a, b) => b.viewedAt - a.viewedAt) } })
+
+  it('logs each once: its date, the activity and the minutes, however often it looks', async () => {
+    const { settings, sync, today, daily, frontmatter } = setup()
+    finished(['900', at(0)], ['900', at(0, 13)], ['901', at(0, 14)], ['902', at(0, 15)], ['12345', at(0, 16)])
+    await sync().logExercise()
+    await sync().logExercise()
+    // Another device, whose settings haven't caught up yet: the Dates say it's logged.
+    settings.exerciseLogged = {}
+    settings.exerciseSince = 0
+    await sync().logExercise()
+    expect(daily()).toEqual({ Activities: ['🧹 chores', '☮️ yoga', '👟 exercise'], Exercise_Manual: 45 })
+    expect(frontmatter.get('Exercise Videos/Pause.md')!.Dates).toEqual(['[[2024-01-17]]', `[[${today}]]`])
+    expect(frontmatter.get('Exercise Videos/Sit.md')!.Dates).toEqual([`[[${today}]]`])
+  })
+
+  it('leaves alone what was logged by hand, other accounts, and everything from before it was first run', async () => {
+    const hand = dayOf(at(0))
+    const { settings, sync, daily } = setup({ 'Exercise Videos/Pause.md': { tags: ['yoga'], Duration: 15, Link: plexLink('900'), Dates: [`[[${hand}]]`] } })
+    finished(['900', at(0)], ['901', at(0), 7], ['902', at(3)])
+    await sync().logExercise()
+    expect(daily()).toEqual({ Activities: ['🧹 chores'], Exercise_Manual: null })
+    expect(sync().exerciseLog().unseen()).toEqual([])
+    settings.logExercise = false
+    settings.exerciseLogged = {}
+    finished(['901', at(0)])
+    await sync().logExercise()
+    expect(settings.exerciseLogged).toEqual({})
+  })
+
+  it('never makes a daily note, and tries again once it\'s there', async () => {
+    const { settings, sync, today, files, frontmatter } = setup({}, false)
+    finished(['901', at(0, 1)])
+    await sync().logExercise()
+    expect(files.has(`${today}.md`)).toBe(false)
+    expect(frontmatter.get('Exercise Videos/Squats.md')!.Dates).toBeUndefined()
+    files.set(`${today}.md`, new TFile(`${today}.md`) as never)
+    frontmatter.set(`${today}.md`, { Exercise_Manual: 10 })
+    await sync().logExercise()
+    expect(frontmatter.get(`${today}.md`)).toEqual({ Exercise_Manual: 40, Activities: ['👟 exercise'] })
+    expect(settings.exerciseSince).toBeLessThanOrEqual(at(0, 1))
+  })
+
+  it('takes back exactly what it added, and never logs it again by itself', async () => {
+    const { settings, sync, today, daily, frontmatter } = setup({ 'Exercise Videos/Lunges.md': { tags: ['exercise'], Duration: 5, Link: plexLink('903') } })
+    finished(['900', at(0)], ['901', at(0)], ['903', at(0, 13)])
+    await sync().logExercise()
+    const log = sync().exerciseLog()
+    expect(log.unseen().map(u => u.path).sort()).toEqual(['Exercise Videos/Lunges.md', 'Exercise Videos/Pause.md', 'Exercise Videos/Squats.md'])
+    await log.undo(today, 'Exercise Videos/Squats.md')
+    expect(daily()).toEqual({ Activities: ['🧹 chores', '☮️ yoga', '👟 exercise'], Exercise_Manual: 20 })
+    await log.undo(today, 'Exercise Videos/Lunges.md')
+    await log.undo(today, 'Exercise Videos/Pause.md')
+    expect(await log.undo(today, 'Exercise Videos/Pause.md')).toBe(false)
+    await sync().logExercise()
+    expect(daily()).toEqual({ Activities: ['🧹 chores'], Exercise_Manual: null })
+    expect(frontmatter.get('Exercise Videos/Pause.md')!.Dates).toEqual(['[[2024-01-17]]'])
+    expect(log.unseen()).toEqual([])
+    // "Did it" by hand still works after that, once.
+    const entry = log.entries().find(e => e.title === 'Pause')!
+    expect(settings.exerciseLogged[`${today}|${entry.path}`].undone).toBe(true)
+    expect(await log.log(entry, today, new TFile(`${today}.md`) as never, 'hand')).toBe('logged')
+    expect(daily().Exercise_Manual).toBe(15)
+    await sync().logExercise()
+    expect(daily().Exercise_Manual).toBe(15)
+  })
+
+  it('still counts nowhere else', async () => {
+    const { sync } = setup()
+    finished(['900', at(0)])
+    expect((await sync().watchHistory(at(5))).events).toEqual([])
+    expect(await sync().finishedItems()).toEqual([])
+  })
+})

@@ -29,7 +29,9 @@ import { minutesOf } from './daily-episodes'
 import { BookReadingWatcher } from './reading-watch'
 import { connectPlexAnywhere, type PlexConnection } from './plex-connect'
 import { describeSettings, isSettingsData, mergeSettings, sameSettings, snapshot, stampChanges } from './settings-merge'
-import { checkInStep, endCheckIn, endSync, renderCheckInSteps, startCheckIn, startSync, stepTo, syncUnderWay } from './check-in-steps'
+import { addStep, endCheckIn, endSync, renderCheckInSteps, startCheckIn, startSync, stepTo, syncUnderWay } from './check-in-steps'
+import { loggedKey } from './exercise'
+import { ExerciseModal, type LoggedVideo } from './exercise-modal'
 
 /** Where each device keeps its own copy of your answers (`mergeAnswers`). */
 const ANSWERS_BACKUP = 'pmn-kept-answers'
@@ -339,7 +341,7 @@ export default class PlexMediaNotesPlugin extends Plugin {
     this.registerView(RECOMMEND_VIEW, leaf => new RecommendView(leaf, this))
     // The dashboard's cards in any note (copied with the </> button on a card).
     this.registerMarkdownCodeBlockProcessor(EMBED_LANGUAGE, (source, el, ctx) => {
-      ctx.addChild(new EmbeddedCard(el, this, source))
+      ctx.addChild(new EmbeddedCard(el, this, source, ctx.sourcePath))
     })
     this.addRibbonIcon('sparkles', 'Open media dashboard', () => void this.openRecommendations())
     this.addCommand({
@@ -554,6 +556,13 @@ export default class PlexMediaNotesPlugin extends Plugin {
         progress('daily notes…')
         const days = await this.dailyEpisodes(() => {})
         if (days.length) console.log('Media Manager: episodes added to daily notes', days)
+        // Yoga and workouts finished in Plex, logged on their days without asking (the owner's choice).
+        try {
+          progress('exercise videos…')
+          await this.newSync().logExercise()
+        } catch (err) {
+          console.warn('Media Manager: logging exercise videos failed', err)
+        }
       } else {
         // Without Plex, the games you played are still asked of Steam (which answers from anywhere).
         progress('games you played…')
@@ -609,15 +618,22 @@ export default class PlexMediaNotesPlugin extends Plugin {
     this.checkingIn = true
     try {
       const waiting = new PlexSync(this.app, this.settings, () => this.saveSettings()).relatedOffers().length
-      checkInStep(1, waiting)
+      stepTo('Daily notes', waiting)
+      const logged = this.settings.checkInExercise ? this.loggedExercise() : []
+      const exerciseStep = logged.every(i => i.entry.kind === 'yoga') ? 'Yoga' : 'Exercise'
+      if (logged.length) addStep(exerciseStep, 'Daily notes', logged.length)
       const related = await this.askRelated()
-      checkInStep(2)
+      if (logged.length) {
+        stepTo(exerciseStep, logged.length)
+        await this.showExercise(logged)
+      }
+      stepTo('Just finished')
       const finished = await this.askFinished(plexOut)
       let calendars = false
-      for (const [i, step] of this.calendarSteps().entries()) {
-        if (await this.askBetterCalendars(step.command, 3 + i)) calendars = true
+      for (const step of this.calendarSteps()) {
+        if (await this.askBetterCalendars(step.command, step.name)) calendars = true
       }
-      new Notice(related || finished || calendars ? 'Daily check-in done' : 'Daily check-in done: nothing else is waiting for you', 5000)
+      new Notice(related || logged.length || finished || calendars ? 'Daily check-in done' : 'Daily check-in done: nothing else is waiting for you', 5000)
     } finally {
       this.checkingIn = false
       this.checkInPlex = null
@@ -665,6 +681,27 @@ export default class PlexMediaNotesPlugin extends Plugin {
     }, this.settings.activitiesProperty.trim() ? this.settings.readingActivity.trim() : '').open())
   }
 
+  /** The exercise videos Plex logged that no check-in has shown yet. */
+  private loggedExercise(): LoggedVideo[] {
+    const log = new PlexSync(this.app, this.settings, () => this.saveSettings()).exerciseLog()
+    const entries = new Map(log.entries().map(e => [e.path, e]))
+    return log.unseen().flatMap(({ day, path }) => {
+      const entry = entries.get(path)
+      return entry ? [{ day, entry, record: this.settings.exerciseLogged[loggedKey(day, path)] }] : []
+    })
+  }
+
+  /** At the check-in: what was logged for you, to undo or rate; resolves once it's closed. */
+  private async showExercise(items: LoggedVideo[]): Promise<void> {
+    const log = new PlexSync(this.app, this.settings, () => this.saveSettings()).exerciseLog()
+    await new Promise<void>(resolve => new ExerciseModal(this.app, items, this.settings.minutesProperty, async item => {
+      await log.undo(item.day, item.entry.path)
+      await this.saveSettings()
+    }, resolve).open())
+    for (const item of items) item.record.seen = true
+    await this.saveSettings()
+  }
+
   /** At the check-in: "Just finished", when something you finished is waiting; resolves once it's closed (false when nothing was). */
   private async askFinished(withoutPlex = false): Promise<boolean> {
     if (!this.settings.reactionInbox) return false
@@ -682,7 +719,7 @@ export default class PlexMediaNotesPlugin extends Plugin {
       looking.hide()
     }
     if (!items.length) return false
-    checkInStep(2, items.length)
+    stepTo('Just finished', items.length)
     await new Promise<void>(resolve => new FinishedModal(this.app, items, item => this.reactToFinished(item), resolve, item => this.setAside(item)).open())
     return true
   }
@@ -704,9 +741,9 @@ export default class PlexMediaNotesPlugin extends Plugin {
 
   /**
    * One of the check-in's last steps: a Better Calendars pop-up, opened through its command `id`,
-   * shown as step `index` and waited on until you close it. Whether it opened.
+   * shown as the step named `step` and waited on until you close it. Whether it opened.
    */
-  private async askBetterCalendars(id: string, index: number): Promise<boolean> {
+  private async askBetterCalendars(id: string, step: string): Promise<boolean> {
     const before = new Set(Array.from(document.body.querySelectorAll('.modal-container')))
     try {
       (this.app as unknown as { commands: { executeCommandById: (id: string) => boolean } }).commands.executeCommandById(id)
@@ -725,7 +762,7 @@ export default class PlexMediaNotesPlugin extends Plugin {
     // Its step bar, like the check-in's other pop-ups: above Better Calendars' own content, which it redraws.
     const content = modal.querySelector('.modal-content')
     if (content instanceof HTMLElement) {
-      checkInStep(index)
+      stepTo(step)
       const bar = renderCheckInSteps(createDiv())
       if (bar) content.parentElement?.insertBefore(bar, content)
       const title = modal.querySelector('.modal-title')
